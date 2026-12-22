@@ -273,8 +273,19 @@ func (h Home) UpdatePins(server string, fn func(*Pins) error) error {
 	if err != nil {
 		return err
 	}
+	before, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
 	if err := fn(p); err != nil {
 		return err
+	}
+	after, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	if string(before) == string(after) {
+		return nil // unchanged: keep the mtime so watchers stay quiet
 	}
 	b, err := json.MarshalIndent(p, "", "  ")
 	if err != nil {

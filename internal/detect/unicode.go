@@ -219,3 +219,38 @@ func stripInvisible(s string) string {
 	}
 	return b.String()
 }
+
+// Sanitize removes characters that hide text from humans but not from
+// models: tag characters outside flag sequences, bidi controls, and
+// zero-width/invisible characters other than joiners. Legitimate emoji,
+// flags and joining-script text are preserved.
+func Sanitize(s string) string {
+	rs := []rune(s)
+	var b strings.Builder
+	b.Grow(len(s))
+	changed := false
+	for i, r := range rs {
+		drop := false
+		switch {
+		case isTag(r):
+			drop = !inFlagSequence(rs, i)
+		case isBidiControl(r):
+			drop = true
+		case isInvisible(r):
+			drop = !(r == 0xFEFF && i == 0) && r != 0x00AD
+		case r >= 0xE0100 && r <= 0xE01EF:
+			drop = true
+		case r == 0x1b:
+			drop = true
+		}
+		if drop {
+			changed = true
+			continue
+		}
+		b.WriteRune(r)
+	}
+	if !changed {
+		return s
+	}
+	return b.String()
+}
