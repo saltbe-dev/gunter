@@ -40,6 +40,9 @@ func (h Home) LogPath() string          { return filepath.Join(h.Dir, "audit.jso
 func (h Home) KillDir() string          { return filepath.Join(h.Dir, "kill") }
 func (h Home) PinsDir() string          { return filepath.Join(h.Dir, "pins") }
 func (h Home) ApprovalsDir() string     { return filepath.Join(h.Dir, "approvals") }
+func (h Home) RequestsDir() string      { return filepath.Join(h.Dir, "requests") }
+func (h Home) AdminTokenPath() string   { return filepath.Join(h.Dir, "admin-token") }
+func (h Home) BridgeConfigPath() string { return filepath.Join(h.Dir, "bridge.json") }
 func (h Home) lockPath(n string) string { return filepath.Join(h.Dir, "locks", n+".lock") }
 
 // Init creates the directory layout with private permissions.

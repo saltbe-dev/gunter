@@ -5,8 +5,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -27,6 +25,7 @@ import (
 	"github.com/saltbe-dev/gunter/internal/fsutil"
 	"github.com/saltbe-dev/gunter/internal/httpproxy"
 	"github.com/saltbe-dev/gunter/internal/policy"
+	"github.com/saltbe-dev/gunter/internal/serve"
 	"github.com/saltbe-dev/gunter/internal/state"
 	"github.com/saltbe-dev/gunter/internal/stdio"
 	"github.com/saltbe-dev/gunter/internal/termsafe"
@@ -40,6 +39,10 @@ Proxy:
   gunter stdio --server NAME -- COMMAND [ARGS...]   wrap a stdio MCP server
   gunter http  --server NAME --upstream URL [--listen 127.0.0.1:8931]
                [--upstream-bearer-env VAR] [--upstream-header NAME=ENVVAR]
+
+Service (how Brine runs Gunter, in a container of its own):
+  gunter serve [--config FILE]     MCP endpoints /mcp/NAME + admin API /v1 for Brine
+  gunter admin-token               print the path of the admin token file
 
 Review:
   gunter approvals                 list pending call approvals and tool reviews
@@ -84,6 +87,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		code, cerr = cmdStdio(home, rest, stdin, stdout, stderr)
 	case "http":
 		cerr = cmdHTTP(home, rest, stderr)
+	case "serve":
+		cerr = cmdServe(home, rest, stderr)
+	case "admin-token":
+		if _, cerr = adminToken(home); cerr == nil {
+			fmt.Fprintln(stdout, home.AdminTokenPath())
+		}
 	case "approvals":
 		cerr = cmdApprovals(home, stdout)
 	case "approve", "deny":
@@ -183,32 +192,7 @@ func ensureToken(home state.Home) (string, error) {
 		}
 		return t, nil
 	}
-	if err := home.Init(); err != nil {
-		return "", err
-	}
-	b, err := fsutil.ReadFileLimit(home.TokenPath(), 1024)
-	if err == nil {
-		if err := fsutil.CheckPrivate(home.TokenPath()); err != nil {
-			return "", err
-		}
-		t := strings.TrimSpace(string(b))
-		if len(t) < 32 {
-			return "", errors.New("token file is invalid")
-		}
-		return t, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", err
-	}
-	raw := make([]byte, 32)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	t := hex.EncodeToString(raw)
-	if err := fsutil.WriteFileAtomic(home.TokenPath(), []byte(t+"\n")); err != nil {
-		return "", err
-	}
-	return t, nil
+	return home.EnsureToken(home.TokenPath())
 }
 
 func cmdHTTP(home state.Home, args []string, stderr io.Writer) error {
@@ -264,6 +248,56 @@ func cmdHTTP(home state.Home, args []string, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "gunter: listening on http://%s%s (token: %s)\n", addr, *path, home.TokenPath())
 	})
 }
+
+func adminToken(home state.Home) (string, error) {
+	if t := os.Getenv("GUNTER_ADMIN_TOKEN"); t != "" {
+		if len(t) < 32 {
+			return "", errors.New("GUNTER_ADMIN_TOKEN must be at least 32 characters")
+		}
+		return t, nil
+	}
+	return home.EnsureToken(home.AdminTokenPath())
+}
+
+func cmdServe(home state.Home, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", home.BridgeConfigPath(), "bridge configuration")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := home.Init(); err != nil {
+		return err
+	}
+	fc, err := serve.LoadConfig(*cfgPath)
+	if err != nil {
+		return err
+	}
+	mcpTok, err := ensureToken(home)
+	if err != nil {
+		return err
+	}
+	admTok, err := adminToken(home)
+	if err != nil {
+		return err
+	}
+	svc, err := serve.New(serve.Config{
+		File: fc, Home: home, MCPToken: mcpTok, AdminToken: admTok, Version: version, Log: stderr,
+		NewEngine: func(server string) (*engine.Engine, error) { return newEngine(home, server, stderr) },
+	})
+	if err != nil {
+		return err
+	}
+	registerServeExtensions(svc, home)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	return svc.Serve(ctx, func(addr string) {
+		fmt.Fprintf(stderr, "gunter: serving on http://%s (MCP: /mcp/NAME, admin API: /v1)\n", addr)
+	})
+}
+
+// registerServeExtensions adds the admin API routes of later phases.
+func registerServeExtensions(svc *serve.Service, home state.Home) {}
 
 func cmdApprovals(home state.Home, out io.Writer) error {
 	l := &approval.Local{Dir: home.ApprovalsDir()}

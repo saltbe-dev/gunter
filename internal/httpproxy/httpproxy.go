@@ -37,6 +37,10 @@ type Config struct {
 	// upstream server's own Authorization). Never derived from client input.
 	UpstreamHeaders http.Header
 	Log             io.Writer
+	// AllowedHosts are extra Host names accepted besides loopback (for
+	// example the container name "gunter" on a private container network).
+	// Used only by "gunter serve".
+	AllowedHosts []string
 }
 
 // Proxy is the HTTP front end.
@@ -66,12 +70,16 @@ func IsLoopback(host string) bool {
 
 // New validates the configuration and builds a proxy.
 func New(cfg Config, eng *engine.Engine) (*Proxy, error) {
-	host, _, err := net.SplitHostPort(cfg.Listen)
-	if err != nil {
-		return nil, fmt.Errorf("listen address: %w", err)
-	}
-	if !IsLoopback(host) {
-		return nil, fmt.Errorf("refusing to listen on %q: Gunter only listens on loopback", host)
+	// An empty Listen means the proxy is mounted on someone else's listener
+	// (see Mount), which checks its own address.
+	if cfg.Listen != "" {
+		host, _, err := net.SplitHostPort(cfg.Listen)
+		if err != nil {
+			return nil, fmt.Errorf("listen address: %w", err)
+		}
+		if !IsLoopback(host) {
+			return nil, fmt.Errorf("refusing to listen on %q: Gunter only listens on loopback", host)
+		}
 	}
 	if len(cfg.Token) < 32 {
 		return nil, errors.New("token must be at least 32 characters")
@@ -105,6 +113,9 @@ func New(cfg Config, eng *engine.Engine) (*Proxy, error) {
 // Serve listens and serves until ctx ends. ready, if not nil, receives the
 // bound address.
 func (p *Proxy) Serve(ctx context.Context, ready func(addr string)) error {
+	if p.cfg.Listen == "" {
+		return errors.New("no listen address")
+	}
 	ln, err := net.Listen("tcp", p.cfg.Listen)
 	if err != nil {
 		return err
@@ -132,6 +143,27 @@ func (p *Proxy) Serve(ctx context.Context, ready func(addr string)) error {
 	return err
 }
 
+// Mount prepares the proxy to be served by someone else's listener (as in
+// "gunter serve"): port is the listener's port, used by the Host checks.
+// It starts the engine's watcher until ctx ends.
+func (p *Proxy) Mount(ctx context.Context, port string) {
+	p.port = port
+	go p.eng.Watch(ctx)
+}
+
+// HostAllowed reports whether host (no port) may appear in Host or Origin.
+func HostAllowed(host string, allowed []string) bool {
+	if IsLoopback(host) {
+		return true
+	}
+	for _, a := range allowed {
+		if strings.EqualFold(a, host) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *Proxy) logf(format string, args ...any) {
 	if p.cfg.Log != nil {
 		fmt.Fprintf(p.cfg.Log, "gunter: %s\n", termsafe.Clean(fmt.Sprintf(format, args...), 400))
@@ -141,12 +173,12 @@ func (p *Proxy) logf(format string, args ...any) {
 // checkHostOrigin defends against DNS rebinding and browser requests.
 func (p *Proxy) checkHostOrigin(r *http.Request) error {
 	host, port, err := net.SplitHostPort(r.Host)
-	if err != nil || port != p.port || !IsLoopback(host) {
+	if err != nil || port != p.port || !HostAllowed(host, p.cfg.AllowedHosts) {
 		return errors.New("bad Host header")
 	}
 	if o := r.Header.Get("Origin"); o != "" {
 		u, err := url.Parse(o)
-		if err != nil || u.Scheme != "http" || u.Port() != p.port || !IsLoopback(u.Hostname()) {
+		if err != nil || u.Scheme != "http" || u.Port() != p.port || !HostAllowed(u.Hostname(), p.cfg.AllowedHosts) {
 			return errors.New("origin not allowed")
 		}
 	}

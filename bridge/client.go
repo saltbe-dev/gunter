@@ -1,0 +1,169 @@
+package bridge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Client talks to Gunter's admin API.
+type Client struct {
+	// BaseURL is Gunter's listener, for example "http://gunter:8930".
+	BaseURL string
+	// AdminToken is the content of $GUNTER_HOME/admin-token.
+	AdminToken string
+	// HTTP is optional; it must not follow redirects.
+	HTTP *http.Client
+}
+
+// ErrUnavailable wraps every failure to reach Gunter or to get a valid
+// answer. Callers treat it as "Gunter is down".
+var ErrUnavailable = errors.New("gunter unavailable")
+
+// APIError is an error answer from Gunter.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("gunter: %d %s", e.Status, e.Message) }
+
+func (c *Client) http() *http.Client {
+	if c.HTTP != nil {
+		return c.HTTP
+	}
+	return &http.Client{
+		Timeout:       90 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(c.BaseURL, "/")+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.AdminToken)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		return &APIError{Status: resp.StatusCode, Message: e.Error}
+	}
+	if out == nil {
+		return nil
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return fmt.Errorf("%w: bad answer: %v", ErrUnavailable, err)
+	}
+	return nil
+}
+
+// Health checks that Gunter is up and its policy is readable.
+func (c *Client) Health(ctx context.Context) (Health, error) {
+	var h Health
+	err := c.do(ctx, http.MethodGet, "/v1/health", nil, &h)
+	if err == nil && !h.OK {
+		err = fmt.Errorf("%w: not ok", ErrUnavailable)
+	}
+	return h, err
+}
+
+// Status returns what the Gunter tab shows.
+func (c *Client) Status(ctx context.Context) (Status, error) {
+	var s Status
+	return s, c.do(ctx, http.MethodGet, "/v1/status", nil, &s)
+}
+
+// Approvals lists pending approvals. With wait > 0 Gunter holds the request
+// until there is at least one or wait passes (long poll, at most 60 s).
+func (c *Client) Approvals(ctx context.Context, wait time.Duration) ([]Approval, error) {
+	var out []Approval
+	return out, c.do(ctx, http.MethodGet, "/v1/approvals?wait="+strconv.Itoa(int(wait/time.Second))+"s", nil, &out)
+}
+
+// Decide answers one approval.
+func (c *Client) Decide(ctx context.Context, id string, d Decision) error {
+	return c.do(ctx, http.MethodPost, "/v1/approvals/"+url.PathEscape(id), d, nil)
+}
+
+// Tools lists tool definitions, for one server or all ("").
+func (c *Client) Tools(ctx context.Context, server string) ([]Tool, error) {
+	var out []Tool
+	p := "/v1/tools"
+	if server != "" {
+		p += "?server=" + url.QueryEscape(server)
+	}
+	return out, c.do(ctx, http.MethodGet, p, nil, &out)
+}
+
+// ReviewTool approves (or rejects) the definition with the given hash.
+func (c *Client) ReviewTool(ctx context.Context, server, tool string, approve bool, r ToolReview) error {
+	action := "reject"
+	if approve {
+		action = "approve"
+	}
+	return c.do(ctx, http.MethodPost, "/v1/tools/"+url.PathEscape(server)+"/"+url.PathEscape(tool)+"/"+action, r, nil)
+}
+
+// Kill turns a kill switch on (Server "" = global).
+func (c *Client) Kill(ctx context.Context, k KillRequest) error {
+	return c.do(ctx, http.MethodPost, "/v1/kill", k, nil)
+}
+
+// Unkill turns a kill switch off.
+func (c *Client) Unkill(ctx context.Context, k KillRequest) error {
+	return c.do(ctx, http.MethodPost, "/v1/unkill", k, nil)
+}
+
+// Log returns the last n log entries (metadata only).
+func (c *Client) Log(ctx context.Context, n int) ([]LogEntry, error) {
+	var out []LogEntry
+	return out, c.do(ctx, http.MethodGet, "/v1/log?n="+strconv.Itoa(n), nil, &out)
+}
+
+// Requests lists what Gunter asks Brine to do (long poll like Approvals).
+func (c *Client) Requests(ctx context.Context, wait time.Duration) ([]Request, error) {
+	var out []Request
+	return out, c.do(ctx, http.MethodGet, "/v1/requests?wait="+strconv.Itoa(int(wait/time.Second))+"s", nil, &out)
+}
+
+// Answer completes a request.
+func (c *Client) Answer(ctx context.Context, id string, r RequestResult) error {
+	return c.do(ctx, http.MethodPost, "/v1/requests/"+url.PathEscape(id), r, nil)
+}
+
+// Texts returns the UI texts of the Gunter tab in lang (en, pt-BR, es, fr).
+func (c *Client) Texts(ctx context.Context, lang string) (map[string]string, error) {
+	var out map[string]string
+	return out, c.do(ctx, http.MethodGet, "/v1/texts?lang="+url.QueryEscape(lang), nil, &out)
+}

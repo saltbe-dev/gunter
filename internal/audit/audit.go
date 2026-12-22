@@ -4,7 +4,9 @@
 package audit
 
 import (
+	"bufio"
 	"encoding/json"
+	"errors"
 	"os"
 	"sync"
 	"time"
@@ -101,4 +103,58 @@ func Secrets(found []detect.Secret, key []byte) []SecretRecord {
 		out = append(out, SecretRecord{Type: s.Type, Masked: s.Masked, KeyedHash: s.KeyedHash(key)})
 	}
 	return out
+}
+
+// Tail returns the last n entries of the log at path (unparseable lines are
+// skipped). A missing log is not an error.
+func Tail(path string, n int) ([]Entry, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []Entry
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 4<<20)
+	for sc.Scan() {
+		var e Entry
+		if json.Unmarshal(sc.Bytes(), &e) != nil {
+			continue
+		}
+		out = append(out, e)
+		if len(out) > n {
+			out = out[1:]
+		}
+	}
+	return out, sc.Err()
+}
+
+// ReadAll calls fn for every entry of the log and of its rotated backup
+// (oldest first).
+func ReadAll(path string, fn func(Entry)) error {
+	for _, p := range []string{path + ".1", path} {
+		f, err := os.Open(p)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		sc := bufio.NewScanner(f)
+		sc.Buffer(make([]byte, 1<<20), 4<<20)
+		for sc.Scan() {
+			var e Entry
+			if json.Unmarshal(sc.Bytes(), &e) == nil {
+				fn(e)
+			}
+		}
+		f.Close()
+		if err := sc.Err(); err != nil {
+			return err
+		}
+	}
+	return nil
 }

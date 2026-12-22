@@ -13,9 +13,9 @@ calls no language model, has no telemetry, and works offline.
 - **Policy per tool:** `allow`, `deny` or `require_approval`, with glob
   patterns and per-server overrides. Unknown tools require approval by default.
 - **Human approval** from the command line (`gunter approvals`,
-  `gunter approve ID`, `gunter deny ID`). An approval covers exactly those
-  arguments, once. No answer before the timeout means DENY. Approval in
-  Brine's UI comes with the Brine bridge (Phase 1.5).
+  `gunter approve ID`, `gunter deny ID`) or from Brine's approvals through
+  the admin API. An approval covers exactly those arguments, once. No answer
+  before the timeout means DENY.
 - **Definition pinning:** every tool definition is hashed (canonical JSON of
   name, title, description, input/output schema, annotations). If a pinned
   tool changes, it is suspended with the alert "tool definition changed" until
@@ -39,6 +39,18 @@ calls no language model, has no telemetry, and works offline.
 
 Design, rules, measured detection rates and the threat model:
 [docs/firewall.md](docs/firewall.md).
+
+## Inside Brine
+
+Brine runs Gunter in a container of its own with `gunter serve`: one MCP
+endpoint per guarded server for the sessions, and an admin API for Brine
+(status, approvals, tool reviews, kill switch, log). Sessions and Brine use
+different tokens, so an agent cannot approve its own calls. Off, Brine works
+as before; on and Gunter down, the sessions' MCP calls are denied. The Go
+package `bridge` holds the client, the approval forwarding for Brine's own
+approvals, the routing rule, release checksum checks and the UI texts in
+English, Portuguese (Brazil), Spanish and French. See
+[docs/bridge.md](docs/bridge.md).
 
 ## Install
 
@@ -200,9 +212,9 @@ user's review before the next one starts.
 - [x] **Phase 1: MCP firewall** (policy, approvals, definition pinning,
   detection, result inspection, secret redaction, kill switch, log; stdio and
   HTTP)
-- [ ] Phase 1.5: Brine bridge (install a checked release, run Gunter in its
-  own container, a Gunter tab, Brine's approvals, session MCPs routed through
-  Gunter)
+- [x] Phase 1.5: Brine bridge, Gunter side (`gunter serve`, admin API,
+  `bridge` package, releases with SHA-256, container image). The changes
+  inside Brine's own repository are still to be made there.
 - [ ] Phase 2: Gunter Intel, the signed threat list (offline copy, checked by
   the firewall)
 - [ ] Phase 3: knowledge packs and static app audit
