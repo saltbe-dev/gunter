@@ -77,6 +77,10 @@ App audit (static; the guided review runs in the CLI session):
 Metrics:
   gunter metrics [--project DIR] [--json]   findings, time to fix, dependencies, grades, firewall, coverage
 
+Vendor due diligence (public evidence only; no evidence = not verified):
+  gunter vendor new NAME --domain DOMAIN | list | prompt ID | report ID [--format md|json]
+  gunter vendor set ID ITEM STATUS [--url URL --quote TEXT] | import ID FILE
+
 Dynamic tests (only localhost, session containers or verified domains):
   gunter target verify DOMAIN      how to prove you control a domain (DNS TXT or /.well-known/)
   gunter target check [--env E] URL   what Gunter may do against URL
@@ -149,6 +153,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdFalsePositive(home, rest, stdout, stderr)
 	case "metrics":
 		cerr = cmdMetrics(home, rest, stdout, stderr)
+	case "vendor":
+		cerr = cmdVendor(home, rest, stdout, stderr)
 	case "target":
 		cerr = cmdTarget(home, rest, stdout, stderr)
 	case "dynamic":

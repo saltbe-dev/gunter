@@ -79,6 +79,16 @@ have been open, grades over time, firewall statistics (blocks, approvals,
 suspended tools, false positives) and coverage. Brine's Gunter tab gets the
 same as JSON. See [docs/metrics.md](docs/metrics.md).
 
+## Vendor due diligence
+
+`gunter vendor new NAME --domain D` starts a 22-item checklist for a SaaS
+you plan to use (reputation, certifications, security docs, operations,
+contract, continuous validation). Your CLI session researches it with the
+knowledge pack and imports what it found. Every item needs a public link;
+without one it stays "not verified", and a certification only on the
+vendor's own site is shown as a claim, never as held. See
+[docs/vendor.md](docs/vendor.md).
+
 ## Inside Brine
 
 Brine runs Gunter in a container of its own with `gunter serve`: one MCP
@@ -267,7 +277,9 @@ user's review before the next one starts.
 - [x] Phase 5: security metrics (finding tracking, mean time to fix,
   dependencies, grade history, firewall statistics, false positives,
   coverage; `gunter metrics` and `/v1/metrics`)
-- [ ] Phase 6: SaaS vendor due diligence
+- [x] Phase 6: SaaS vendor due diligence (knowledge pack, 22-item
+  checklist, guided flow, evidence rules, report; `gunter vendor` and
+  `/v1/vendors`)
 - [ ] Phase 6.5: find, fix and test again
 - [ ] Phase 6.6: pentest plugins (proposed, to be confirmed)
 - [ ] Phase 7: optional cloud connector (proposed, to be confirmed)

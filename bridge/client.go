@@ -215,3 +215,31 @@ func (c *Client) text(ctx context.Context, path string) (string, error) {
 	}
 	return string(b), nil
 }
+
+// VendorNew starts a vendor due diligence (Phase 6).
+func (c *Client) VendorNew(ctx context.Context, name, domain string) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/vendors", map[string]string{"name": name, "domain": domain}, &out)
+}
+
+// Vendors lists the assessments with their summaries.
+func (c *Client) Vendors(ctx context.Context) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodGet, "/v1/vendors", nil, &out)
+}
+
+// VendorPrompt is the knowledge pack and the open items, for the CLI session.
+func (c *Client) VendorPrompt(ctx context.Context, id string) (string, error) {
+	return c.text(ctx, "/v1/vendors/"+url.PathEscape(id)+"/prompt")
+}
+
+// VendorImport sends what the session found (gunter-vendor/1).
+func (c *Client) VendorImport(ctx context.Context, id string, items json.RawMessage) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/vendors/"+url.PathEscape(id)+"/import", items, &out)
+}
+
+// VendorReport is the Markdown report.
+func (c *Client) VendorReport(ctx context.Context, id string) (string, error) {
+	return c.text(ctx, "/v1/vendors/"+url.PathEscape(id)+"/report")
+}
