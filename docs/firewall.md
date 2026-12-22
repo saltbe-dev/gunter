@@ -249,8 +249,9 @@ The local implementation (`approval.Local`) writes one file per pending
 request in `$GUNTER_HOME/approvals/` and waits for a decision file written by
 `gunter approve ID` or `gunter deny ID`. The decision must carry the same
 argument hash as the request, and both files are deleted after use, so an
-approval cannot be replayed. Other front ends (Brine, later) can implement
-`Approver` themselves. Tool definition reviews use the pin store
+approval cannot be replayed. Other front ends can implement `Approver`
+themselves; the Brine bridge (Phase 1.5) will use it for Brine's own
+approvals. Tool definition reviews use the pin store
 (`gunter tools show/approve/reject`).
 
 ## Threat model

@@ -14,7 +14,8 @@ calls no language model, has no telemetry, and works offline.
   patterns and per-server overrides. Unknown tools require approval by default.
 - **Human approval** from the command line (`gunter approvals`,
   `gunter approve ID`, `gunter deny ID`). An approval covers exactly those
-  arguments, once. No answer before the timeout means DENY.
+  arguments, once. No answer before the timeout means DENY. Approval in
+  Brine's UI comes with the Brine bridge (Phase 1.5).
 - **Definition pinning:** every tool definition is hashed (canonical JSON of
   name, title, description, input/output schema, annotations). If a pinned
   tool changes, it is suspended with the alert "tool definition changed" until
@@ -180,8 +181,9 @@ Be clear about what this is:
 - **Heuristics miss things.** The rules are regular expressions and Unicode
   checks. A careful attacker can get past them, and harmless text sometimes
   matches. On a small holdout set the rules detected 15/16 poisoned
-  definitions, 9/10 injected results and 10/11 secrets, with 2/10 false
-  positives on benign results. Expect worse in the wild.
+  definitions, 9/10 injected results and 10/11 secrets, with 0/16 false
+  positives on benign definitions and 2/10 on benign results. Expect worse
+  in the wild.
 - **Marking is a hint.** A marked result tells the model the text is
   untrusted; the model may still follow it. Use `"on_suspicious": "block"`
   for stricter servers.
@@ -192,18 +194,24 @@ Be clear about what this is:
 
 ## Roadmap
 
+Phases follow [docs/spec.md](docs/spec.md). Each phase stops for the
+user's review before the next one starts.
+
 - [x] **Phase 1: MCP firewall** (policy, approvals, definition pinning,
   detection, result inspection, secret redaction, kill switch, log; stdio and
   HTTP)
-- [ ] Brine bridge (install, connect and show Gunter in a Brine tab)
-- [ ] Signed threat list
-- [ ] App audit before shipping
-- [ ] Dynamic tests
-- [ ] Metrics
-- [ ] Vendor due diligence
-- [ ] Auto-fix
-- [ ] Pentest plugins
-- [ ] Optional cloud connector
+- [ ] Phase 1.5: Brine bridge (install a checked release, run Gunter in its
+  own container, a Gunter tab, Brine's approvals, session MCPs routed through
+  Gunter)
+- [ ] Phase 2: Gunter Intel, the signed threat list (offline copy, checked by
+  the firewall)
+- [ ] Phase 3: knowledge packs and static app audit
+- [ ] Phase 4: dynamic tests, only against verified targets
+- [ ] Phase 5: security metrics
+- [ ] Phase 6: SaaS vendor due diligence
+- [ ] Phase 6.5: find, fix and test again
+- [ ] Phase 6.6: pentest plugins (proposed, to be confirmed)
+- [ ] Phase 7: optional cloud connector (proposed, to be confirmed)
 
 ## Development
 
