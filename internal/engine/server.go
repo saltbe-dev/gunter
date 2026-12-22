@@ -54,6 +54,13 @@ func (e *Engine) ServerResponse(ctx context.Context, p *Pending, m *jsonrpc.Mess
 	var out json.RawMessage
 	switch p.Method {
 	case "initialize":
+		e.noteServerInfo(m.Result)
+		if listed, why := e.serverListed(); listed {
+			entry.Event, entry.Decision, entry.Reason = "intel", "deny", why
+			e.log(entry)
+			e.alert("ALERT %s", why)
+			return blockedErr(m.ID, why)
+		}
 		out, err = e.filterInitialize(m.Result, pol.SurfacesFor(e.cfg.Server), &entry)
 	case "tools/list":
 		out, err = e.filterToolsList(ctx, m.Result, pol, &entry)
@@ -182,6 +189,8 @@ func (e *Engine) observeTools(rawTools []any, pol *policy.Policy) ([]any, error)
 		tool detect.Tool
 		fs   []detect.Finding
 	}
+	ix := e.intelIndex()
+	intelBlocked := map[string]bool{}
 	items := make([]item, 0, len(rawTools))
 	for _, rt := range rawTools {
 		raw, err := jsonrpc.MarshalValue(rt)
@@ -193,7 +202,19 @@ func (e *Engine) observeTools(rawTools []any, pol *policy.Policy) ([]any, error)
 			e.log(audit.Entry{Event: "definition", Decision: "drop", Reason: "malformed tool definition"})
 			continue
 		}
-		items = append(items, item{raw: raw, tool: t, fs: detect.ScanTool(&t, others)})
+		fs := detect.ScanTool(&t, others)
+		if ix != nil {
+			if h, err := state.DefinitionHash(&t); err == nil {
+				ifs, block := e.toolIntel(ix, &t, h)
+				fs = append(fs, ifs...)
+				if block {
+					intelBlocked[t.Name] = true
+					e.log(audit.Entry{Event: "intel", Tool: t.Name, Decision: "blocked", Reason: "tool listed in Gunter Intel", Findings: ifs, Rules: detect.Rules(ifs)})
+					e.alert("ALERT tool %s is listed in Gunter Intel and is blocked", t.Name)
+				}
+			}
+		}
+		items = append(items, item{raw: raw, tool: t, fs: fs})
 	}
 	var exposed []any
 	var obs []state.Observation
@@ -212,7 +233,7 @@ func (e *Engine) observeTools(rawTools []any, pol *policy.Policy) ([]any, error)
 				return err
 			}
 			obs = append(obs, o)
-			if p.Tools[it.tool.Name].Exposed() {
+			if p.Tools[it.tool.Name].Exposed() && !intelBlocked[it.tool.Name] {
 				exposed = append(exposed, it.raw)
 			}
 		}

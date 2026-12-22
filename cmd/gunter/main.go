@@ -24,6 +24,7 @@ import (
 	"github.com/saltbe-dev/gunter/internal/engine"
 	"github.com/saltbe-dev/gunter/internal/fsutil"
 	"github.com/saltbe-dev/gunter/internal/httpproxy"
+	"github.com/saltbe-dev/gunter/internal/intel"
 	"github.com/saltbe-dev/gunter/internal/policy"
 	"github.com/saltbe-dev/gunter/internal/serve"
 	"github.com/saltbe-dev/gunter/internal/state"
@@ -59,6 +60,12 @@ Control:
   gunter log [-n N]                show recent log entries (metadata)
   gunter init                      create ~/.gunter with an example policy
   gunter policy check              validate the policy file
+
+Gunter Intel (signed threat list, works offline with the last copy):
+  gunter intel status | update [--url URL] | install LIST SIG
+  gunter intel check [--name N] [--url U] [--package ECO:NAME@VER] [-- COMMAND...]
+  gunter intel trust KEY.pub       trust a publisher key
+  gunter intel keygen --out PREFIX | sign --key KEY LIST | free-channel --in FULL --out FREE
   gunter token                     print the path of the HTTP token file
   gunter version
 
@@ -107,6 +114,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdLog(home, rest, stdout)
 	case "init":
 		cerr = cmdInit(home, stdout)
+	case "intel":
+		cerr = cmdIntel(home, rest, stdout, stderr)
 	case "policy":
 		cerr = cmdPolicy(home, rest, stdout)
 	case "token":
@@ -138,7 +147,16 @@ func who() string {
 	return "cli"
 }
 
-func newEngine(home state.Home, server string, alerts io.Writer) (*engine.Engine, error) {
+var intelStore *intel.Store
+
+func theIntel(home state.Home) *intel.Store {
+	if intelStore == nil {
+		intelStore = &intel.Store{Dir: home.IntelDir()}
+	}
+	return intelStore
+}
+
+func newEngine(home state.Home, server string, id intel.Identity, alerts io.Writer) (*engine.Engine, error) {
 	if err := state.ValidServerName(server); err != nil {
 		return nil, err
 	}
@@ -157,6 +175,8 @@ func newEngine(home state.Home, server string, alerts io.Writer) (*engine.Engine
 		Log:      &audit.Logger{Path: home.LogPath()},
 		Key:      key,
 		Alerts:   alerts,
+		Intel:    theIntel(home),
+		Identity: id,
 	})
 }
 
@@ -171,7 +191,7 @@ func cmdStdio(home state.Home, args []string, stdin io.Reader, stdout, stderr io
 	if *server == "" || len(argv) == 0 {
 		return 2, errors.New("usage: gunter stdio --server NAME -- COMMAND [ARGS...]")
 	}
-	eng, err := newEngine(home, *server, stderr)
+	eng, err := newEngine(home, *server, intel.Identity{Command: argv}, stderr)
 	if err != nil {
 		return 1, err
 	}
@@ -234,7 +254,7 @@ func cmdHTTP(home state.Home, args []string, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	eng, err := newEngine(home, *server, stderr)
+	eng, err := newEngine(home, *server, intel.Identity{URL: *upstream}, stderr)
 	if err != nil {
 		return err
 	}
@@ -283,7 +303,11 @@ func cmdServe(home state.Home, args []string, stderr io.Writer) error {
 	}
 	svc, err := serve.New(serve.Config{
 		File: fc, Home: home, MCPToken: mcpTok, AdminToken: admTok, Version: version, Log: stderr,
-		NewEngine: func(server string) (*engine.Engine, error) { return newEngine(home, server, stderr) },
+		NewEngine: func(server string) (*engine.Engine, error) {
+			sc := fc.Servers[server]
+			return newEngine(home, server, intel.Identity{Command: sc.Command, URL: sc.Upstream}, stderr)
+		},
+		Intel: theIntel(home),
 	})
 	if err != nil {
 		return err

@@ -19,6 +19,7 @@ import (
 	"github.com/saltbe-dev/gunter/internal/audit"
 	"github.com/saltbe-dev/gunter/internal/canon"
 	"github.com/saltbe-dev/gunter/internal/detect"
+	"github.com/saltbe-dev/gunter/internal/intel"
 	"github.com/saltbe-dev/gunter/internal/jsonrpc"
 	"github.com/saltbe-dev/gunter/internal/policy"
 	"github.com/saltbe-dev/gunter/internal/state"
@@ -41,6 +42,11 @@ type Config struct {
 	Key      []byte
 	// Alerts receives short human-readable alerts (sanitized). Optional.
 	Alerts io.Writer
+	// Intel is the local Gunter Intel copy (nil: no threat list).
+	Intel *intel.Store
+	// Identity is what Gunter knows about the server before it answers
+	// (its command line or URL), for Gunter Intel lookups.
+	Identity intel.Identity
 }
 
 // Engine is safe for concurrent use.
@@ -54,6 +60,9 @@ type Engine struct {
 	selfMod time.Time
 	// refreshing serialises proxy-originated tools/list refreshes.
 	refreshMu sync.Mutex
+	// serverInfo from initialize, for Gunter Intel lookups.
+	serverName, serverVersion string
+	intelErr                  string
 }
 
 // New returns an engine.
@@ -164,6 +173,13 @@ func (e *Engine) ClientRequest(ctx context.Context, m *jsonrpc.Message) Outcome 
 		}
 		return Outcome{Reply: blockedErr(m.ID, why)}
 	}
+	if listed, why := e.serverListed(); listed {
+		e.log(audit.Entry{Direction: "client->server", Method: m.Method, Event: "intel", Decision: "deny", Reason: why})
+		if m.Method == "tools/call" {
+			return Outcome{Reply: toolBlocked(m.ID, why)}
+		}
+		return Outcome{Reply: blockedErr(m.ID, why)}
+	}
 	pol, err := e.cfg.Policy.Get()
 	if err != nil {
 		e.alert("%v", err)
@@ -264,6 +280,14 @@ func (e *Engine) toolsCall(ctx context.Context, m *jsonrpc.Message, pol *policy.
 	}
 	if rec == nil {
 		return deny("tool " + termsafe.Clean(p.Name, 80) + " is not in the server's tool list")
+	}
+	if ix := e.intelIndex(); ix != nil {
+		var t detect.Tool
+		if json.Unmarshal(rec.Definition, &t) == nil {
+			if hits := blocking(ix.MatchTool(rec.CurrentHash, toolTexts(&t))); len(hits) > 0 {
+				return deny("tool " + intelReason(hits))
+			}
+		}
 	}
 	if !rec.Exposed() {
 		switch rec.Status {

@@ -1,0 +1,43 @@
+name: release
+
+# Builds both channels from lists/full.json, signs them and publishes a
+# release. The signing key is the GUNTER_INTEL_KEY secret (the content of a
+# key made with "gunter intel keygen"). Saltbe may prefer to sign offline
+# instead: then run the same commands on the signing machine and upload.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - name: install gunter
+        run: go install github.com/saltbe-dev/gunter/cmd/gunter@latest
+      - name: build channels
+        run: |
+          mkdir dist
+          version=$(jq .version lists/full.json)
+          jq '.channel = "realtime"' lists/full.json > dist/realtime.json
+          gunter intel free-channel --in dist/realtime.json --out dist/free.json
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: sign
+        env:
+          GUNTER_INTEL_KEY: ${{ secrets.GUNTER_INTEL_KEY }}
+        run: |
+          umask 077
+          printf '%s\n' "$GUNTER_INTEL_KEY" > key
+          gunter intel sign --key key dist/free.json
+          gunter intel sign --key key dist/realtime.json
+          rm -f key
+      - name: publish free channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # realtime.json is delivered by Saltbe's private service, not here.
+        run: gh release create "v${VERSION}" dist/free.json dist/free.json.minisig --title "v${VERSION}" --notes "Gunter Intel v${VERSION}"

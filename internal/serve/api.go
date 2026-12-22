@@ -80,6 +80,10 @@ func (a *api) healthNow() bridge.Health {
 	if k, _ := a.home().Killed(""); k {
 		h.Killed = true
 	}
+	if a.svc.cfg.Intel != nil {
+		in := a.svc.cfg.Intel.Status()
+		h.IntelVersion, h.IntelError = in.Version, in.Error
+	}
 	return h
 }
 

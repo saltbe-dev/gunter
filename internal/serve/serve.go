@@ -22,7 +22,9 @@ import (
 	"github.com/saltbe-dev/gunter/internal/engine"
 	"github.com/saltbe-dev/gunter/internal/fsutil"
 	"github.com/saltbe-dev/gunter/internal/httpproxy"
+	"github.com/saltbe-dev/gunter/internal/intel"
 	"github.com/saltbe-dev/gunter/internal/state"
+	"github.com/saltbe-dev/gunter/internal/termsafe"
 )
 
 // ServerConfig is one guarded MCP server in bridge.json. Exactly one of
@@ -43,6 +45,11 @@ type FileConfig struct {
 	// non-loopback address.
 	AllowedHosts []string                `json:"allowed_hosts,omitempty"`
 	Servers      map[string]ServerConfig `json:"servers"`
+	// IntelURL is where the Gunter Intel list is fetched (default: the free
+	// channel). "off" disables automatic updates.
+	IntelURL string `json:"intel_url,omitempty"`
+	// IntelEvery is the update interval (default 6h).
+	IntelEvery string `json:"intel_every,omitempty"`
 }
 
 // LoadConfig reads and validates bridge.json. The file must be private.
@@ -107,6 +114,8 @@ type Config struct {
 	// NewEngine builds the engine for one server (one per stdio session).
 	NewEngine func(server string) (*engine.Engine, error)
 	Log       io.Writer
+	// Intel is the local Gunter Intel copy; serve keeps it updated.
+	Intel *intel.Store
 }
 
 // Service is a running "gunter serve".
@@ -211,6 +220,9 @@ func (s *Service) Serve(ctx context.Context, ready func(addr string)) error {
 			s.kinds[name] = "stdio"
 		}
 	}
+	if s.cfg.Intel != nil && s.cfg.File.IntelURL != "off" {
+		go s.updateIntel(ctx)
+	}
 	if ready != nil {
 		ready(ln.Addr().String())
 	}
@@ -280,5 +292,34 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.api.ServeHTTP(w, r)
 	default:
 		apiError(w, http.StatusNotFound, "not found")
+	}
+}
+
+// updateIntel fetches the Gunter Intel list at start and then periodically.
+// Failures keep the last verified copy (offline use).
+func (s *Service) updateIntel(ctx context.Context) {
+	u := s.cfg.File.IntelURL
+	if u == "" {
+		u = intel.DefaultURL
+	}
+	every, err := time.ParseDuration(s.cfg.File.IntelEvery)
+	if err != nil || every < time.Minute {
+		every = 6 * time.Hour
+	}
+	for {
+		uctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		l, changed, err := s.cfg.Intel.Update(uctx, nil, u)
+		cancel()
+		switch {
+		case err != nil:
+			fmt.Fprintf(s.cfg.Log, "gunter: intel update failed (keeping the local copy): %s\n", termsafe.Clean(err.Error(), 300))
+		case changed:
+			fmt.Fprintf(s.cfg.Log, "gunter: intel list version %d installed (%d entries)\n", l.Version, len(l.Entries))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(every):
+		}
 	}
 }

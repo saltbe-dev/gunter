@@ -35,6 +35,8 @@ For a `tools/call` request:
 
 1. **Kill switch.** If `kill/_global` or `kill/NAME` exists, or the kill
    directory cannot be read, the call is denied.
+   Then **Gunter Intel**: a server listed as critical or high is denied
+   (see [intel.md](intel.md)).
 2. **Policy.** If `policy.json` exists but cannot be read, parsed or
    validated, or it is writable by group or others, the call is denied. A
    missing file means the built-in defaults.

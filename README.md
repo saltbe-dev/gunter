@@ -40,6 +40,18 @@ calls no language model, has no telemetry, and works offline.
 Design, rules, measured detection rates and the threat model:
 [docs/firewall.md](docs/firewall.md).
 
+## Gunter Intel
+
+A signed list of known-malicious MCP servers, packages, tool definitions and
+patterns (CC BY 4.0, in its own public repository). Gunter blocks a listed
+server when it connects and a listed tool when it is listed, verifies the
+signature before using a list, refuses older lists, and keeps the last
+verified copy for offline use. See [docs/intel.md](docs/intel.md).
+
+```sh
+gunter intel trust saltbe-intel.pub && gunter intel update && gunter intel status
+```
+
 ## Inside Brine
 
 Brine runs Gunter in a container of its own with `gunter serve`: one MCP
@@ -215,8 +227,10 @@ user's review before the next one starts.
 - [x] Phase 1.5: Brine bridge, Gunter side (`gunter serve`, admin API,
   `bridge` package, releases with SHA-256, container image). The changes
   inside Brine's own repository are still to be made there.
-- [ ] Phase 2: Gunter Intel, the signed threat list (offline copy, checked by
-  the firewall)
+- [x] Phase 2: Gunter Intel, the signed threat list (format, minisign
+  signatures, updater with rollback protection, offline copy, checks on
+  connect and on tools/list, repository template in `intel/template/`).
+  Saltbe's publisher key and the public repository are still to be created.
 - [ ] Phase 3: knowledge packs and static app audit
 - [ ] Phase 4: dynamic tests, only against verified targets
 - [ ] Phase 5: security metrics

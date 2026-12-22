@@ -35,6 +35,10 @@ type Health struct {
 	Killed bool `json:"killed"`
 	// PolicyError is set when the policy cannot be read (every call is denied).
 	PolicyError string `json:"policy_error,omitempty"`
+	// IntelVersion is the installed Gunter Intel list (0: none).
+	IntelVersion int64 `json:"intel_version,omitempty"`
+	// IntelError is set when the local list was rejected (bad signature).
+	IntelError string `json:"intel_error,omitempty"`
 }
 
 // Status is the answer of GET /v1/status: what the Gunter tab shows.
