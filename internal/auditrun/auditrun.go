@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/saltbe-dev/gunter/internal/dynamic"
 	"github.com/saltbe-dev/gunter/internal/findings"
 	"github.com/saltbe-dev/gunter/internal/fsutil"
 	"github.com/saltbe-dev/gunter/internal/intel"
@@ -208,4 +210,46 @@ func (r *Runner) Prompt(dir string) (string, error) {
 	}
 	b.WriteString("\nWrite your review to `.gunter/review.json` and run `gunter audit import .gunter/review.json`.\n")
 	return b.String(), nil
+}
+
+// Dynamic runs a dynamic test plan and, when dir is set, records its
+// findings in that project (closing dynamic findings of the same target and
+// categories that are gone).
+func (r *Runner) Dynamic(ctx context.Context, dir string, plan *dynamic.Plan, opt dynamic.Options) (*dynamic.Result, *report.Report, error) {
+	if opt.Verifier == nil {
+		opt.Verifier = dynamic.DefaultVerifier(r.Home.VerifyDir())
+	}
+	res, err := dynamic.Run(ctx, plan, opt)
+	if err != nil {
+		return nil, nil, err
+	}
+	if dir == "" {
+		return res, nil, nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, abs, err := r.Project(dir)
+	if err != nil {
+		return res, nil, err
+	}
+	u, _ := url.Parse(res.Target)
+	origin := u.Scheme + "://" + u.Host
+	now := time.Now().UTC()
+	var targets []string
+	for _, m := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "SET-COOKIE"} {
+		targets = append(targets, m+" "+origin)
+	}
+	p.Record(findings.Scan{Kind: "dynamic", Sources: []string{findings.SourceDynamic}, Targets: targets, Rules: res.Rules,
+		Scope: "dynamic " + origin, Commit: findings.GitHead(abs), Time: now}, res.Findings)
+	if p.Coverage.Dynamic == nil {
+		p.Coverage.Dynamic = map[string]time.Time{}
+	}
+	for _, id := range res.Checklist {
+		p.Coverage.Dynamic[id] = now
+	}
+	if err := r.Store().Save(p); err != nil {
+		return res, nil, err
+	}
+	rep := report.Build(p, r.coverage(p), fixedSince(p, now), append([]string{"dynamic target " + res.Target + ": " + res.How}, res.Skipped...), nil)
+	return res, rep, r.Write(abs, rep)
 }

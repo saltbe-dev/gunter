@@ -62,6 +62,15 @@ knowledge packs (an 18-item web/SaaS checklist). The report has a grade A–F
 and, for each finding, what it is, why it matters, evidence and how to fix
 it. Findings are tracked from open to fixed. See [docs/audit.md](docs/audit.md).
 
+## Dynamic tests
+
+`gunter dynamic run plan.json` tests a running app (SQL injection, IDOR,
+CORS, cookies, CSRF, SSRF, brute force, headers) with safe payloads, only
+against localhost, the session's containers or domains verified by DNS TXT
+or a `/.well-known/` file. Other hosts get one plain GET and nothing else.
+Production is read-only; tests that write ask for approval first. Gunter
+limits its own request rate. See [docs/dynamic.md](docs/dynamic.md).
+
 ## Inside Brine
 
 Brine runs Gunter in a container of its own with `gunter serve`: one MCP
@@ -244,7 +253,9 @@ user's review before the next one starts.
 - [x] Phase 3: knowledge packs and static app audit (checklist, built-in
   scanners, local OSV, osv-scanner/gitleaks adapters, guided review by the
   CLI session, A–F report, finding tracking)
-- [ ] Phase 4: dynamic tests, only against verified targets
+- [x] Phase 4: dynamic tests, only against authorized targets (target
+  verification, scope-locked rate-limited client, 8 categories, approval
+  for writes, tested against `testdata/vulnapp`)
 - [ ] Phase 5: security metrics
 - [ ] Phase 6: SaaS vendor due diligence
 - [ ] Phase 6.5: find, fix and test again

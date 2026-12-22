@@ -60,6 +60,8 @@ Control:
   gunter log [-n N]                show recent log entries (metadata)
   gunter init                      create ~/.gunter with an example policy
   gunter policy check              validate the policy file
+  gunter token                     print the path of the HTTP token file
+  gunter version
 
 App audit (static; the guided review runs in the CLI session):
   gunter audit run [DIR] [--no-external] [--osv DIR]   scan, track findings, write DIR/.gunter/report.md
@@ -70,13 +72,16 @@ App audit (static; the guided review runs in the CLI session):
   gunter knowledge [list | show NAME]
   gunter osv update [--ecosystem npm,Go,PyPI]           refresh the local OSV database
 
+Dynamic tests (only localhost, session containers or verified domains):
+  gunter target verify DOMAIN      how to prove you control a domain (DNS TXT or /.well-known/)
+  gunter target check [--env E] URL   what Gunter may do against URL
+  gunter dynamic run [--project DIR] [--container NAME=IP] PLAN.json
+
 Gunter Intel (signed threat list, works offline with the last copy):
   gunter intel status | update [--url URL] | install LIST SIG
   gunter intel check [--name N] [--url U] [--package ECO:NAME@VER] [-- COMMAND...]
   gunter intel trust KEY.pub       trust a publisher key
   gunter intel keygen --out PREFIX | sign --key KEY LIST | free-channel --in FULL --out FREE
-  gunter token                     print the path of the HTTP token file
-  gunter version
 
 Home: $GUNTER_HOME or ~/.gunter
 `
@@ -135,6 +140,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdOSV(home, rest, stdout, stderr)
 	case "findings":
 		cerr = cmdFindings(home, rest, stdout, stderr)
+	case "target":
+		cerr = cmdTarget(home, rest, stdout, stderr)
+	case "dynamic":
+		cerr = cmdDynamic(home, rest, stdout, stderr)
 	case "token":
 		_, cerr = ensureToken(home)
 		if cerr == nil {
