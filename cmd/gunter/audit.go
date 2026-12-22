@@ -84,6 +84,7 @@ func cmdAudit(home state.Home, args []string, out, stderr io.Writer) error {
 			return err
 		}
 		printSummary(out, rep, dir)
+		printJobs(out, autoFix(context.Background(), home, r, dir, ""))
 		return nil
 	case "prompt":
 		s, err := r.Prompt(dir)

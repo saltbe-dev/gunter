@@ -675,3 +675,15 @@ func (r *run) bruteForce() error {
 		"Limit attempts per account and per IP (for example 5 per 15 minutes), answer 429 with Retry-After, and alert on bursts.")
 	return nil
 }
+
+// CategoryOfRule returns the category that reports rule, or "".
+func CategoryOfRule(rule string) string {
+	for _, c := range categories {
+		for _, r := range rulesOf(c.Name) {
+			if r == rule {
+				return c.Name
+			}
+		}
+	}
+	return ""
+}

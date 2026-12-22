@@ -85,6 +85,32 @@ func fixedSince(p *findings.Project, t time.Time) []findings.Finding {
 	return out
 }
 
+// Update loads the project of dir, applies fn and saves it, serialised
+// with the scans of this process.
+func (r *Runner) Update(dir string, fn func(*findings.Project) error) (*findings.Project, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, _, err := r.Project(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := fn(p); err != nil {
+		return nil, err
+	}
+	return p, r.Store().Save(p)
+}
+
+// OSV returns the local OSV directories in use.
+func (r *Runner) OSV() []string {
+	if r.OSVDirs != nil {
+		return r.OSVDirs
+	}
+	if _, err := os.Stat(r.Home.OSVDir()); err == nil {
+		return []string{r.Home.OSVDir()}
+	}
+	return nil
+}
+
 // Static scans dir, records the scan and writes the report.
 func (r *Runner) Static(ctx context.Context, dir string) (*report.Report, error) {
 	r.mu.Lock()
@@ -101,12 +127,7 @@ func (r *Runner) Static(ctx context.Context, dir string) (*report.Report, error)
 			ix = nil
 		}
 	}
-	osv := r.OSVDirs
-	if osv == nil {
-		if _, err := os.Stat(r.Home.OSVDir()); err == nil {
-			osv = []string{r.Home.OSVDir()}
-		}
-	}
+	osv := r.OSV()
 	res, err := scan.Run(ctx, abs, scan.Options{Key: r.Key, OSVDirs: osv, Intel: ix, External: r.External, LookPath: r.LookPath})
 	if err != nil {
 		return nil, err
@@ -207,6 +228,12 @@ func (r *Runner) Prompt(dir string) (string, error) {
 	}
 	for _, f := range open {
 		fmt.Fprintf(&b, "- `%s` %s %s %s: %s (%s)\n", f.ID, f.Severity, f.Checklist, f.Title, f.Evidence, f.Source)
+	}
+	if len(p.Lessons) > 0 {
+		b.WriteString("\n# Lessons from past fixes in this project\n\n")
+		for _, l := range p.Lessons {
+			fmt.Fprintf(&b, "- %s\n", l.Text)
+		}
 	}
 	b.WriteString("\nWrite your review to `.gunter/review.json` and run `gunter audit import .gunter/review.json`.\n")
 	return b.String(), nil

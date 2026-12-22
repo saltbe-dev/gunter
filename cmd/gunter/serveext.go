@@ -48,6 +48,7 @@ func registerServeExtensions(svc *serve.Service, home state.Home) {
 			serve.Error(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		autoFix(r.Context(), home, runner, dir, "")
 		serve.WriteJSON(w, rep)
 	})
 	svc.Handle("GET /v1/audit/prompt", func(w http.ResponseWriter, r *http.Request) {

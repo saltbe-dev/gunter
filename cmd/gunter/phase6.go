@@ -1,11 +1,14 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 
 	"github.com/saltbe-dev/gunter/internal/auditrun"
+	"github.com/saltbe-dev/gunter/internal/dynamic"
+	"github.com/saltbe-dev/gunter/internal/fix"
 	"github.com/saltbe-dev/gunter/internal/serve"
 	"github.com/saltbe-dev/gunter/internal/state"
 	"github.com/saltbe-dev/gunter/internal/vendor"
@@ -112,4 +115,142 @@ func registerPhase6(svc *serve.Service, home state.Home, runner *auditrun.Runner
 	registerPhase65(svc, home, runner)
 }
 
-func registerPhase65(svc *serve.Service, home state.Home, runner *auditrun.Runner) {}
+// registerPhase65 adds the fix flow. Brine opens the sessions Gunter asks
+// for (requests "fix_session"), shows "fix_ready" for approval and calls
+// approve only after the user said yes.
+func registerPhase65(svc *serve.Service, home state.Home, runner *auditrun.Runner) {
+	m := fixManager(home, runner)
+	inRoots := func(w http.ResponseWriter, p string) (string, bool) {
+		abs, ok := svc.InRoots(p)
+		if !ok || p == "" || len(svc.File().ProjectRoots) == 0 {
+			serve.Error(w, http.StatusForbidden, "path is outside project_roots")
+			return "", false
+		}
+		return abs, true
+	}
+	job := func(w http.ResponseWriter, j *fix.Job, err error) {
+		switch {
+		case errors.Is(err, fix.ErrNotFound):
+			serve.Error(w, http.StatusNotFound, err.Error())
+		case errors.Is(err, fix.ErrInconclusive):
+			serve.Error(w, http.StatusUnprocessableEntity, err.Error())
+		case err != nil:
+			serve.Error(w, http.StatusBadRequest, err.Error())
+		default:
+			serve.WriteJSON(w, j)
+		}
+	}
+	// GET /v1/fix[?path=PROJECT]
+	svc.Handle("GET /v1/fix", func(w http.ResponseWriter, r *http.Request) {
+		pid := ""
+		if p := r.URL.Query().Get("path"); p != "" {
+			abs, ok := inRoots(w, p)
+			if !ok {
+				return
+			}
+			pr, _, err := runner.Project(abs)
+			if err != nil {
+				serve.Error(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			pid = pr.ID
+		}
+		jobs, err := m.List(pid)
+		if err != nil {
+			serve.Error(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if jobs == nil {
+			jobs = []*fix.Job{}
+		}
+		serve.WriteJSON(w, jobs)
+	})
+	// POST /v1/fix/mode?path=PROJECT {"mode": "find"|"fix"}
+	svc.Handle("POST /v1/fix/mode", func(w http.ResponseWriter, r *http.Request) {
+		abs, ok := inRoots(w, r.URL.Query().Get("path"))
+		if !ok {
+			return
+		}
+		var body struct{ Mode string }
+		if err := readJSON(r, &body); err != nil {
+			serve.Error(w, http.StatusBadRequest, "invalid body")
+			return
+		}
+		if err := m.SetMode(abs, body.Mode); err != nil {
+			serve.Error(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		serve.WriteJSON(w, map[string]string{"mode": body.Mode})
+	})
+	// POST /v1/fix?path=PROJECT {"finding": ID, "plan": {...}}
+	svc.Handle("POST /v1/fix", func(w http.ResponseWriter, r *http.Request) {
+		abs, ok := inRoots(w, r.URL.Query().Get("path"))
+		if !ok {
+			return
+		}
+		var body struct {
+			Finding string          `json:"finding"`
+			Plan    json.RawMessage `json:"plan"`
+		}
+		if err := readJSON(r, &body); err != nil {
+			serve.Error(w, http.StatusBadRequest, "invalid body")
+			return
+		}
+		opt := fix.StartOptions{}
+		if len(body.Plan) > 0 {
+			if _, err := dynamic.ParsePlan(body.Plan); err != nil {
+				serve.Error(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			opt.Plan = savePlan(home, body.Plan)
+		}
+		j, err := m.Start(r.Context(), abs, body.Finding, opt)
+		job(w, j, err)
+	})
+	svc.Handle("GET /v1/fix/{id}", func(w http.ResponseWriter, r *http.Request) {
+		j, err := m.Load(r.PathValue("id"))
+		job(w, j, err)
+	})
+	svc.Handle("GET /v1/fix/{id}/prompt", func(w http.ResponseWriter, r *http.Request) {
+		j, err := m.Load(r.PathValue("id"))
+		if err != nil {
+			job(w, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+		io.WriteString(w, m.Prompt(j))
+	})
+	// POST /v1/fix/{id}/done {"note", "target", "containers": [{"name","addr"}]}
+	svc.Handle("POST /v1/fix/{id}/done", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Note       string              `json:"note"`
+			Target     string              `json:"target"`
+			Containers []dynamic.Container `json:"containers"`
+		}
+		if err := readJSON(r, &body); err != nil {
+			serve.Error(w, http.StatusBadRequest, "invalid body")
+			return
+		}
+		j, err := m.Done(r.Context(), r.PathValue("id"), fix.DoneOptions{Note: body.Note, Target: body.Target, Dynamic: dynamic.Options{Containers: body.Containers}})
+		job(w, j, err)
+	})
+	// POST /v1/fix/{id}/approve {"by"}: only after the user approved in Brine.
+	svc.Handle("POST /v1/fix/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ By string }
+		readJSON(r, &body)
+		j, err := m.Approve(r.PathValue("id"), "brine:"+body.By)
+		job(w, j, err)
+	})
+	svc.Handle("POST /v1/fix/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ By, Note string }
+		readJSON(r, &body)
+		j, err := m.Cancel(r.PathValue("id"), "brine:"+body.By, body.Note)
+		job(w, j, err)
+	})
+	svc.Handle("POST /v1/fix/{id}/false-positive", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ By, Note string }
+		readJSON(r, &body)
+		j, err := m.FalsePositive(r.PathValue("id"), "brine:"+body.By, body.Note)
+		job(w, j, err)
+	})
+}

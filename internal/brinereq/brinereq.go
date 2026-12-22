@@ -140,3 +140,25 @@ func (q *Queue) Answer(id string, r bridge.RequestResult) error {
 	}
 	return fsutil.WriteFileAtomic(q.resPath(id), b)
 }
+
+// Take returns Brine's answer to id without waiting. When answered, the
+// request and its answer are removed.
+func (q *Queue) Take(id string) (bridge.RequestResult, bool, error) {
+	if !idRe.MatchString(id) {
+		return bridge.RequestResult{}, false, errors.New("invalid request id")
+	}
+	b, err := fsutil.ReadFileLimit(q.resPath(id), 4<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return bridge.RequestResult{}, false, nil
+	}
+	if err != nil {
+		return bridge.RequestResult{}, false, err
+	}
+	os.Remove(q.reqPath(id))
+	os.Remove(q.resPath(id))
+	var r bridge.RequestResult
+	if err := json.Unmarshal(b, &r); err != nil {
+		return bridge.RequestResult{}, true, fmt.Errorf("unreadable answer: %w", err)
+	}
+	return r, true, nil
+}

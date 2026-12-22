@@ -16,13 +16,7 @@ import (
 	"github.com/saltbe-dev/gunter/knowledge"
 )
 
-const vendorUsage = `usage:
-  gunter vendor new NAME --domain DOMAIN
-  gunter vendor list
-  gunter vendor prompt ID            knowledge pack + items still to check, for the CLI session
-  gunter vendor set ID ITEM STATUS [--url URL --quote TEXT] [--summary TEXT]
-  gunter vendor import ID FILE       merge the session's findings (gunter-vendor/1)
-  gunter vendor report ID [--format md|json] [--out FILE]`
+const vendorUsage = "usage: gunter vendor new|list|prompt|set|import|report (see gunter help)"
 
 func cmdVendor(home state.Home, args []string, out, stderr io.Writer) error {
 	if len(args) == 0 {

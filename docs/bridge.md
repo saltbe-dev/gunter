@@ -98,7 +98,8 @@ is called; Brine calls it when a session starts its MCP servers.
 
 ## Requests from Gunter to Brine
 
-Gunter writes a request (`fix_session` in Phase 6.5); Brine polls
+Gunter writes a request (`fix_session`, `fix_ready`, `fix_help`,
+`memory`; see [fix.md](fix.md)); Brine polls
 `GET /v1/requests`, does the work with its own runtime and answers. Nothing
 connects into Brine and Gunter never holds container credentials.
 

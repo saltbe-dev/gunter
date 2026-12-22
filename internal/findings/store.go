@@ -61,6 +61,20 @@ type Project struct {
 	Findings map[string]*Tracked `json:"findings"`
 	Scans    []ScanRecord        `json:"scans"`
 	Coverage Coverage            `json:"coverage"`
+	// FixMode is "find" (default) or "fix": find + open fix sessions.
+	FixMode string `json:"fix_mode,omitempty"`
+	// Lessons is the project memory of past fixes.
+	Lessons []Lesson `json:"lessons,omitempty"`
+}
+
+// Lesson is what was learned from one fix.
+type Lesson struct {
+	Time      time.Time `json:"time"`
+	Rule      string    `json:"rule"`
+	Checklist string    `json:"checklist,omitempty"`
+	File      string    `json:"file,omitempty"`
+	Text      string    `json:"text"`
+	Job       string    `json:"job,omitempty"`
 }
 
 // Coverage records what has been checked in a project.

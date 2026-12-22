@@ -46,6 +46,7 @@ func (h Home) ProjectsDir() string      { return filepath.Join(h.Dir, "projects"
 func (h Home) OSVDir() string           { return filepath.Join(h.Dir, "osv") }
 func (h Home) VerifyDir() string        { return filepath.Join(h.Dir, "verify") }
 func (h Home) VendorsDir() string       { return filepath.Join(h.Dir, "vendors") }
+func (h Home) FixDir() string           { return filepath.Join(h.Dir, "fix") }
 func (h Home) AdminTokenPath() string   { return filepath.Join(h.Dir, "admin-token") }
 func (h Home) BridgeConfigPath() string { return filepath.Join(h.Dir, "bridge.json") }
 func (h Home) lockPath(n string) string { return filepath.Join(h.Dir, "locks", n+".lock") }

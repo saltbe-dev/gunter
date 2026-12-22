@@ -46,6 +46,11 @@ func registerLaterPhases(svc *serve.Service, home state.Home, runner *auditrun.R
 			serve.Error(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if dir != "" {
+			if pf := savePlan(home, body.Plan); pf != "" {
+				autoFix(r.Context(), home, runner, dir, pf)
+			}
+		}
 		serve.WriteJSON(w, map[string]any{"result": res, "report": rep})
 	})
 	registerPhase5(svc, home, runner)

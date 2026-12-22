@@ -136,10 +136,89 @@ type LogEntry struct {
 
 // Request kinds Gunter may ask Brine for.
 const (
-	// RequestFixSession asks Brine to open a fix session (Phase 6.5).
-	// Payload: FixSessionRequest. Result: FixSessionResult.
+	// RequestFixSession asks Brine to open a fix session, or to give the
+	// re-test result back to the same session (Attempt > 1).
+	// Payload: FixSession. Result (optional): FixSessionResult.
 	RequestFixSession = "fix_session"
+	// RequestFixReady says a fix passed the re-test: Brine shows the diff
+	// and the PR text for the user's approval. Payload: FixReady. Brine
+	// pushes or opens the PR only after the user approves, then calls
+	// POST /v1/fix/ID/approve.
+	RequestFixReady = "fix_ready"
+	// RequestFixHelp says the attempts ran out: a person must look.
+	// Payload: FixHelp.
+	RequestFixHelp = "fix_help"
+	// RequestMemory asks Brine to keep a lesson in the project memory.
+	// Payload: MemoryNote.
+	RequestMemory = "memory"
 )
+
+// FixFinding is the finding a fix session works on. Evidence is redacted.
+type FixFinding struct {
+	ID        string `json:"id"`
+	Rule      string `json:"rule"`
+	Checklist string `json:"checklist,omitempty"`
+	Title     string `json:"title"`
+	Severity  string `json:"severity"`
+	Source    string `json:"source"`
+	File      string `json:"file,omitempty"`
+	Line      int    `json:"line,omitempty"`
+	Target    string `json:"target,omitempty"`
+	What      string `json:"what"`
+	Why       string `json:"why"`
+	Evidence  string `json:"evidence"`
+	Fix       string `json:"fix"`
+}
+
+// FixSession is the payload of RequestFixSession.
+type FixSession struct {
+	Job         string     `json:"job"`
+	Project     string     `json:"project"`      // project path as Gunter sees it
+	Worktree    string     `json:"worktree"`     // absolute, as Gunter sees it
+	WorktreeRel string     `json:"worktree_rel"` // relative to the project
+	Branch      string     `json:"branch"`
+	Base        string     `json:"base"`
+	Attempt     int        `json:"attempt"`
+	MaxAttempts int        `json:"max_attempts"`
+	Finding     FixFinding `json:"finding"`
+	Snippet     string     `json:"snippet,omitempty"` // redacted
+	LastResult  string     `json:"last_result,omitempty"`
+	Prompt      string     `json:"prompt"`
+}
+
+// FixSessionResult is Brine's optional answer to RequestFixSession.
+type FixSessionResult struct {
+	Session string `json:"session"`
+}
+
+// FixReady is the payload of RequestFixReady.
+type FixReady struct {
+	Job      string `json:"job"`
+	Project  string `json:"project"`
+	Branch   string `json:"branch"`
+	Base     string `json:"base"`
+	Head     string `json:"head"`
+	Title    string `json:"title"`
+	Body     string `json:"body"`
+	DiffStat string `json:"diffstat"`
+}
+
+// FixHelp is the payload of RequestFixHelp.
+type FixHelp struct {
+	Job      string   `json:"job"`
+	Project  string   `json:"project"`
+	Branch   string   `json:"branch"`
+	Finding  string   `json:"finding"`
+	Title    string   `json:"title"`
+	Attempts []string `json:"attempts"`
+}
+
+// MemoryNote is the payload of RequestMemory.
+type MemoryNote struct {
+	Project string   `json:"project"`
+	Text    string   `json:"text"`
+	Tags    []string `json:"tags"`
+}
 
 // Request is something Gunter needs Brine to do. Brine lists them with
 // GET /v1/requests and answers with POST /v1/requests/ID.

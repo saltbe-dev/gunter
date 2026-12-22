@@ -243,3 +243,48 @@ func (c *Client) VendorImport(ctx context.Context, id string, items json.RawMess
 func (c *Client) VendorReport(ctx context.Context, id string) (string, error) {
 	return c.text(ctx, "/v1/vendors/"+url.PathEscape(id)+"/report")
 }
+
+// FixMode sets a project to "find" or "fix" (find + open fix sessions).
+func (c *Client) FixMode(ctx context.Context, path, mode string) error {
+	return c.do(ctx, http.MethodPost, "/v1/fix/mode?path="+url.QueryEscape(path), map[string]string{"mode": mode}, nil)
+}
+
+// FixStart opens a fix job for one finding. plan is needed for findings of
+// dynamic tests.
+func (c *Client) FixStart(ctx context.Context, path, finding string, plan json.RawMessage) (json.RawMessage, error) {
+	var out json.RawMessage
+	body := map[string]any{"finding": finding}
+	if len(plan) > 0 {
+		body["plan"] = plan
+	}
+	return out, c.do(ctx, http.MethodPost, "/v1/fix?path="+url.QueryEscape(path), body, &out)
+}
+
+// FixJobs lists fix jobs (path "" = all projects).
+func (c *Client) FixJobs(ctx context.Context, path string) (json.RawMessage, error) {
+	var out json.RawMessage
+	q := ""
+	if path != "" {
+		q = "?path=" + url.QueryEscape(path)
+	}
+	return out, c.do(ctx, http.MethodGet, "/v1/fix"+q, nil, &out)
+}
+
+// FixDone tells Gunter the session finished: Gunter re-tests. target is
+// the URL of the fixed app for dynamic findings.
+func (c *Client) FixDone(ctx context.Context, job, note, target string) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/fix/"+url.PathEscape(job)+"/done", map[string]string{"note": note, "target": target}, &out)
+}
+
+// FixApprove records the user's approval of a re-tested fix. Call it only
+// after the user said yes; Brine then merges or opens the PR.
+func (c *Client) FixApprove(ctx context.Context, job, by string) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/fix/"+url.PathEscape(job)+"/approve", map[string]string{"by": by}, &out)
+}
+
+// FixCancel stops a job and removes its worktree and branch.
+func (c *Client) FixCancel(ctx context.Context, job, by string) error {
+	return c.do(ctx, http.MethodPost, "/v1/fix/"+url.PathEscape(job)+"/cancel", map[string]string{"by": by}, nil)
+}

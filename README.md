@@ -3,10 +3,12 @@
 Gunter checks every tool before it gets in, and every app before it ships.
 
 Gunter is the security guard of [Brine](https://github.com/saltbe-dev/brine),
-and it also runs on its own. Today (Phase 1) it is an **MCP firewall**: a
+and it also runs on its own. At its core is an **MCP firewall**: a
 single Go binary that sits between an MCP client (Claude Code, Codex, Gemini
-CLI, …) and an MCP server and decides what may pass. It is deterministic,
-calls no language model, has no telemetry, and works offline.
+CLI, …) and an MCP server and decides what may pass. Around it: a signed
+threat list, app audits, dynamic tests, metrics, vendor due diligence and a
+find-fix-retest loop. It is deterministic, calls no language model, has no
+telemetry, and works offline.
 
 ## What works today
 
@@ -78,6 +80,17 @@ unfixed rate, mean time to fix, vulnerable dependencies and how long they
 have been open, grades over time, firewall statistics (blocks, approvals,
 suspended tools, false positives) and coverage. Brine's Gunter tab gets the
 same as JSON. See [docs/metrics.md](docs/metrics.md).
+
+## Find, fix, test again
+
+In `fix` mode (`gunter fix mode --project DIR fix`) Gunter opens a job for
+each high or critical finding: a branch and worktree of its own, and a
+request for Brine to open a fix session there. When the session is done,
+Gunter tests the same finding again. Passed: the diff and PR text wait for
+your approval. Failed: the result goes back to the session, at most 3 times,
+then a person is asked. Approving closes the finding in the metrics, and the
+lesson goes to the project memory. Gunter never merges or pushes. See
+[docs/fix.md](docs/fix.md).
 
 ## Vendor due diligence
 
@@ -280,7 +293,10 @@ user's review before the next one starts.
 - [x] Phase 6: SaaS vendor due diligence (knowledge pack, 22-item
   checklist, guided flow, evidence rules, report; `gunter vendor` and
   `/v1/vendors`)
-- [ ] Phase 6.5: find, fix and test again
+- [x] Phase 6.5: find, fix and test again (fix jobs in their own
+  branch/worktree, fix sessions requested from Brine, re-test, 3 attempts,
+  diff and PR text for approval, metrics and project memory; tested with an
+  IDOR in `testdata/vulnapp`)
 - [ ] Phase 6.6: pentest plugins (proposed, to be confirmed)
 - [ ] Phase 7: optional cloud connector (proposed, to be confirmed)
 

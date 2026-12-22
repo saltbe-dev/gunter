@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -130,6 +131,8 @@ func cmdDynamic(home state.Home, args []string, out, stderr io.Writer) error {
 	}
 	if rep != nil {
 		fmt.Fprintf(out, "Project grade %s. Report: %s/.gunter/report.md\n", rep.Grade, *project)
+		abs, _ := filepath.Abs(fs.Arg(0))
+		printJobs(out, autoFix(ctx, home, r, *project, abs))
 	}
 	return nil
 }
