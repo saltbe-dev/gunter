@@ -85,6 +85,9 @@ Pentest plugins (off by default; containers run by Brine or by you, never by Gun
   gunter pentest plugins | command [--env E] [--container N=IP] URL
   gunter pentest import [--project DIR] --target URL OUTPUT.jsonl
 
+Cloud connector (optional, off by default; sends only findings and metrics):
+  gunter cloud status | payload | login (key on stdin) | logout | sync
+
 Vendor due diligence (public evidence only; no evidence = not verified):
   gunter vendor new NAME --domain DOMAIN | list | prompt ID | report ID [--format md|json]
   gunter vendor set ID ITEM STATUS [--url URL --quote TEXT] | import ID FILE
@@ -161,6 +164,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdFalsePositive(home, rest, stdout, stderr)
 	case "metrics":
 		cerr = cmdMetrics(home, rest, stdout, stderr)
+	case "cloud":
+		cerr = cmdCloud(home, rest, stdin, stdout, stderr)
 	case "pentest":
 		cerr = cmdPentest(home, rest, stdout, stderr)
 	case "fix":

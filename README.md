@@ -102,6 +102,15 @@ limits) and drops any result outside the target. Findings go into the
 report, the metrics and the fix flow. Strix is not offered: it needs the
 host's container runtime. See [docs/pentest.md](docs/pentest.md).
 
+## Cloud connector (optional)
+
+Off by default; nothing else depends on it. With a Saltbe account key it
+switches Gunter Intel to the real-time list (still verified locally),
+fetches audit schedules (weekly, on push) and hands them to Brine to run on
+your machine, and uploads **only findings and metrics**, never code,
+evidence, paths, secrets or tokens (`gunter cloud payload` shows exactly
+what goes). See [docs/cloud.md](docs/cloud.md).
+
 ## Vendor due diligence
 
 `gunter vendor new NAME --domain D` starts a 22-item checklist for a SaaS
@@ -278,8 +287,7 @@ Be clear about what this is:
 
 ## Roadmap
 
-Phases follow [docs/spec.md](docs/spec.md). Each phase stops for the
-user's review before the next one starts.
+Phases follow [docs/spec.md](docs/spec.md).
 
 - [x] **Phase 1: MCP firewall** (policy, approvals, definition pinning,
   detection, result inspection, secret redaction, kill switch, log; stdio and
@@ -310,7 +318,9 @@ user's review before the next one starts.
 - [x] Phase 6.6: pentest plugins (`PentestPlugin` interface, nuclei in a
   container run by Brine with a locked scope, findings into the fix flow;
   Strix left out)
-- [ ] Phase 7: optional cloud connector (proposed, to be confirmed)
+- [x] Phase 7: optional cloud connector (`CloudConnector`, real-time
+  Intel, schedules run by Brine, findings and metrics only; tested against
+  a fake local cloud)
 
 ## Development
 

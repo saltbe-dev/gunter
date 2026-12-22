@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/saltbe-dev/gunter/internal/cloud"
 	"github.com/saltbe-dev/gunter/internal/pentest"
 	"io"
 	"net"
@@ -59,6 +60,16 @@ type FileConfig struct {
 	// Pentest configures the pentest plugins (off by default). Brine runs
 	// their containers; Gunter never does.
 	Pentest *pentest.Config `json:"pentest,omitempty"`
+	// Cloud configures the optional cloud connector (off by default).
+	Cloud *cloud.Config `json:"cloud,omitempty"`
+}
+
+// CloudConfig returns the connector configuration (zero value = off).
+func (c *FileConfig) CloudConfig() cloud.Config {
+	if c.Cloud == nil {
+		return cloud.Config{}
+	}
+	return *c.Cloud
 }
 
 // PentestConfig returns the plugin configuration (zero value = off).
@@ -102,6 +113,11 @@ func (c *FileConfig) Validate() error {
 	for _, h := range c.AllowedHosts {
 		if h == "" || strings.ContainsAny(h, ":/ ") || h == "*" {
 			return fmt.Errorf("invalid allowed host %q", h)
+		}
+	}
+	if c.Cloud != nil && c.Cloud.Enabled {
+		if _, err := cloud.CheckURL(c.Cloud.URL); err != nil {
+			return err
 		}
 	}
 	for name, s := range c.Servers {

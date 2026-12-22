@@ -15,6 +15,7 @@ import (
 // registerPhase66 adds the pentest plugins. Gunter builds the container
 // spec and queues "pentest_run"; Brine runs it and answers with the output.
 func registerPhase66(svc *serve.Service, home state.Home, runner *auditrun.Runner, m *fix.Manager) {
+	registerPhase7(svc, home, runner)
 	svc.Handle("GET /v1/pentest/plugins", func(w http.ResponseWriter, r *http.Request) {
 		type row struct {
 			Name    string `json:"name"`

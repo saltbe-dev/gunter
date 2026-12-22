@@ -325,3 +325,23 @@ the nuclei templates, updated **outside** scoped runs.
   `pentest_run` limited to one template; pass `target` and `containers` in
   `POST /v1/fix/ID/done` (`bridge.FixDoneRequest`).
 - Strix is not offered: it needs the host's container runtime.
+
+## 14. Cloud connector (Phase 7, optional)
+
+Off by default: `"cloud": {"enabled": true, "url": "…", "every": "15m"}`
+in `bridge.json`. Brine signs the user in to Saltbe (as for Chip) and
+stores the account key with `POST /v1/cloud/key` `{"key":"…"}`
+(`DELETE /v1/cloud/key` on sign-out). Never give that key to a session.
+
+- `GET /v1/cloud` → `{enabled, url, key (bool), last_sync, last_upload,
+  last_error, intel_url}`; `POST /v1/cloud/sync` → `{intel_updated,
+  queued_schedules, skipped_schedules, uploaded}` (403 off, 400 no key,
+  502 cloud error); `GET /v1/cloud/payload` → exactly what is uploaded
+  (show it to the user on request).
+- Request `scheduled_audit`, payload `{schedule, project_id, path,
+  kind: static|review|full, reason: weekly|push, due}`: run it on the
+  user's machine through the user's CLI: `POST /v1/audit?path=…`, and for
+  `review`/`full` also open a CLI session with `GET /v1/audit/prompt` and
+  import its review. Answer `{"ok":true}` when done (or `ok:false`).
+- Only findings and metrics leave (see docs/cloud.md); never code,
+  evidence, paths, secrets or tokens.

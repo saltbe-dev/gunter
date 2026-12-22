@@ -155,7 +155,22 @@ const (
 	// (Phase 6.6). Payload: PentestSpec. Result: PentestOutput. Gunter
 	// waits for the answer; Brine must apply every limit of the spec.
 	RequestPentestRun = "pentest_run"
+	// RequestScheduledAudit hands Brine an audit the cloud scheduled
+	// (Phase 7, optional). Brine runs it on the user's machine, through the
+	// user's CLI: POST /v1/audit, and for "review" or "full" also the
+	// guided review session. Payload: ScheduledAudit.
+	RequestScheduledAudit = "scheduled_audit"
 )
+
+// ScheduledAudit is the payload of RequestScheduledAudit.
+type ScheduledAudit struct {
+	Schedule  string    `json:"schedule"`
+	ProjectID string    `json:"project_id"`
+	Path      string    `json:"path"`
+	Kind      string    `json:"kind"`   // static, review, full
+	Reason    string    `json:"reason"` // weekly, push
+	Due       time.Time `json:"due"`
+}
 
 // PentestEgress is one destination a plugin container may reach.
 type PentestEgress struct {

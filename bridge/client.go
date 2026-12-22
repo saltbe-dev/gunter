@@ -302,3 +302,31 @@ func (c *Client) Pentest(ctx context.Context, path string, body map[string]any) 
 	}
 	return out, c.do(ctx, http.MethodPost, "/v1/pentest"+q, body, &out)
 }
+
+// CloudStatus is GET /v1/cloud (Phase 7, optional connector).
+func (c *Client) CloudStatus(ctx context.Context) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodGet, "/v1/cloud", nil, &out)
+}
+
+// CloudLogin stores the Saltbe account key after the user signed in.
+func (c *Client) CloudLogin(ctx context.Context, key string) error {
+	return c.do(ctx, http.MethodPost, "/v1/cloud/key", map[string]string{"key": key}, nil)
+}
+
+// CloudLogout removes the key.
+func (c *Client) CloudLogout(ctx context.Context) error {
+	return c.do(ctx, http.MethodDelete, "/v1/cloud/key", nil, nil)
+}
+
+// CloudPayload returns exactly what an upload sends (findings and metrics).
+func (c *Client) CloudPayload(ctx context.Context) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodGet, "/v1/cloud/payload", nil, &out)
+}
+
+// CloudSync syncs now.
+func (c *Client) CloudSync(ctx context.Context) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/cloud/sync", nil, &out)
+}
