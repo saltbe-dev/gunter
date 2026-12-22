@@ -1,2 +1,223 @@
 # gunter
+
 Gunter checks every tool before it gets in, and every app before it ships.
+
+Gunter is the security guard of [Brine](https://github.com/saltbe-dev/brine),
+and it also runs on its own. Today (Phase 1) it is an **MCP firewall**: a
+single Go binary that sits between an MCP client (Claude Code, Codex, Gemini
+CLI, …) and an MCP server and decides what may pass. It is deterministic,
+calls no language model, has no telemetry, and works offline.
+
+## What works today
+
+- **Policy per tool:** `allow`, `deny` or `require_approval`, with glob
+  patterns and per-server overrides. Unknown tools require approval by default.
+- **Human approval** from the command line (`gunter approvals`,
+  `gunter approve ID`, `gunter deny ID`). An approval covers exactly those
+  arguments, once. No answer before the timeout means DENY.
+- **Definition pinning:** every tool definition is hashed (canonical JSON of
+  name, title, description, input/output schema, annotations). If a pinned
+  tool changes, it is suspended with the alert "tool definition changed" until
+  you approve it again. Pagination and `list_changed` are handled.
+- **Detection on definitions**, including text nested in schemas and
+  property names: hidden Unicode (zero-width, bidi, tag characters), injection
+  phrases, requests for sensitive files, instructions to call other tools, and
+  shadowing of other servers' tools. Suspicious tools are hidden until reviewed.
+- **Result inspection** on every text a result carries (content,
+  `structuredContent`, embedded resources, errors): prompt-injection results
+  are marked as untrusted or blocked, by policy. Secrets are redacted.
+- **Kill switch**, global or per server, effective at once on running proxies.
+- **Local log** of every decision, metadata only. Content logging is opt-in
+  and always redacted.
+- **Fail closed:** if the policy or state cannot be read, traffic is denied.
+  Resources, prompts, sampling, elicitation, roots and server instructions
+  each have a documented policy.
+- **Transports:** stdio (Gunter starts the server command) and streamable
+  HTTP (Gunter listens on loopback, checks Host and Origin, requires a token,
+  never forwards its token upstream, does not follow redirects).
+
+Design, rules, measured detection rates and the threat model:
+[docs/firewall.md](docs/firewall.md).
+
+## Install
+
+Requires Go 1.24 or newer. No CGO.
+
+```sh
+go install github.com/saltbe-dev/gunter/cmd/gunter@latest
+gunter init        # creates ~/.gunter with an example policy.json
+```
+
+Gunter keeps its state in `$GUNTER_HOME` (default `~/.gunter`).
+
+## Use it alone
+
+Wrap each MCP server with Gunter. Give each server a name with `--server`;
+the name keys the policy and the pins.
+
+### stdio servers
+
+Put `gunter stdio --server NAME --` in front of the server command.
+
+**Claude Code**
+
+```sh
+claude mcp add github -e GITHUB_PERSONAL_ACCESS_TOKEN -- \
+  gunter stdio --server github -- npx -y @modelcontextprotocol/server-github
+```
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.github]
+command = "gunter"
+args = ["stdio", "--server", "github", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
+env_vars = ["GITHUB_PERSONAL_ACCESS_TOKEN"]
+```
+
+**Gemini CLI** (`~/.gemini/settings.json`)
+
+```json
+{
+  "mcpServers": {
+    "github": {
+      "command": "gunter",
+      "args": ["stdio", "--server", "github", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
+    }
+  }
+}
+```
+
+### HTTP servers
+
+Start Gunter in front of the server URL. Upstream credentials come from
+environment variables, never from the command line:
+
+```sh
+export UPSTREAM_TOKEN=...   # the remote server's own token, if it needs one
+gunter http --server remote --upstream https://mcp.example.com/mcp \
+  --listen 127.0.0.1:8931 --upstream-bearer-env UPSTREAM_TOKEN
+```
+
+Clients connect to `http://127.0.0.1:8931/mcp` with the Gunter token from
+`~/.gunter/http-token` (`gunter token` prints the path):
+
+```sh
+export GUNTER_TOKEN="$(cat ~/.gunter/http-token)"
+
+# Claude Code
+claude mcp add --transport http remote http://127.0.0.1:8931/mcp \
+  --header "Authorization: Bearer $GUNTER_TOKEN"
+```
+
+```toml
+# Codex
+[mcp_servers.remote]
+url = "http://127.0.0.1:8931/mcp"
+bearer_token_env_var = "GUNTER_TOKEN"
+```
+
+```json
+// Gemini CLI (~/.gemini/settings.json; paste the token: Gemini does not
+// expand environment variables inside "headers")
+{ "mcpServers": { "remote": {
+    "httpUrl": "http://127.0.0.1:8931/mcp",
+    "headers": { "Authorization": "Bearer <contents of ~/.gunter/http-token>" } } } }
+```
+
+Claude Code and Gemini CLI store the header in their own config file. Keep
+that file private. The token only opens the loopback listener of this
+machine.
+
+### Day to day
+
+In another terminal:
+
+```sh
+gunter approvals                     # pending calls and tools waiting for review
+gunter approve 3f9a1c2e              # allow that one call
+gunter deny 3f9a1c2e
+gunter tools                         # pinned / changed / held tools per server
+gunter tools show github create_pr   # definition (sanitized) and findings
+gunter tools approve github create_pr
+gunter kill                          # block everything now (or --server NAME)
+gunter unkill
+gunter status
+gunter log -n 50
+```
+
+Approvals wait `approval_timeout` (default 120 s). Some clients time out tool
+calls sooner (Codex defaults to 60 s); lower the Gunter timeout or raise the
+client's.
+
+### Policy
+
+`~/.gunter/policy.json` (written by `gunter init`; must not be writable by
+group or others):
+
+```json
+{
+  "version": 1,
+  "default_tool_action": "require_approval",
+  "tools": { "read_*": "allow", "list_*": "allow", "delete_*": "deny" },
+  "results": { "on_suspicious": "mark", "redact_secrets": true },
+  "definitions": { "on_first_seen": "pin" },
+  "surfaces": { "sampling": "deny", "elicitation": "require_approval", "instructions": "inspect" },
+  "servers": { "github": { "tools": { "merge_pull_request": "deny" } } }
+}
+```
+
+`gunter policy check` validates it. Every field and default is described in
+[docs/firewall.md](docs/firewall.md).
+
+## Limits
+
+Be clear about what this is:
+
+- **Gunter filters MCP, nothing else.** An agent with a shell, its own file
+  tools or network access can go around it. Gunter is not a sandbox. Run
+  agents in isolated containers and route every MCP server through Gunter.
+- **Heuristics miss things.** The rules are regular expressions and Unicode
+  checks. A careful attacker can get past them, and harmless text sometimes
+  matches. On a small holdout set the rules detected 15/16 poisoned
+  definitions, 9/10 injected results and 10/11 secrets, with 2/10 false
+  positives on benign results. Expect worse in the wild.
+- **Marking is a hint.** A marked result tells the model the text is
+  untrusted; the model may still follow it. Use `"on_suspicious": "block"`
+  for stricter servers.
+- **Trust on first use.** By default a new tool with no findings is pinned
+  as it is. Use `"on_first_seen": "approve"` to review every new tool.
+- Anyone running code as your user can change Gunter's state.
+- Linux and macOS only for now.
+
+## Roadmap
+
+- [x] **Phase 1: MCP firewall** (policy, approvals, definition pinning,
+  detection, result inspection, secret redaction, kill switch, log; stdio and
+  HTTP)
+- [ ] Brine bridge (install, connect and show Gunter in a Brine tab)
+- [ ] Signed threat list
+- [ ] App audit before shipping
+- [ ] Dynamic tests
+- [ ] Metrics
+- [ ] Vendor due diligence
+- [ ] Auto-fix
+- [ ] Pentest plugins
+- [ ] Optional cloud connector
+
+## Development
+
+```sh
+gofmt -l .
+go vet ./...
+go test -race ./...                                # GUNTER_E2E_RACE=1 also builds the proxies under test with -race
+go test -run TestCorpusRates -v ./internal/detect  # detection and false-positive rates
+```
+
+The end-to-end tests in `e2e/` build the real binary and drive it through
+stdio and HTTP against `internal/testmcp/mcptestserver`, a test MCP server
+with malicious and benign scenarios.
+
+## License
+
+[AGPL-3.0](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
