@@ -52,6 +52,16 @@ verified copy for offline use. See [docs/intel.md](docs/intel.md).
 gunter intel trust saltbe-intel.pub && gunter intel update && gunter intel status
 ```
 
+## App audit
+
+`gunter audit run DIR` scans a project with built-in rules (SQL injection,
+CORS, cookies, IDOR, secrets, SSRF, …) and checks its dependencies against a
+local OSV copy; osv-scanner and gitleaks run too when installed. The
+judgment part is a guided review by the user's own CLI session, using the
+knowledge packs (an 18-item web/SaaS checklist). The report has a grade A–F
+and, for each finding, what it is, why it matters, evidence and how to fix
+it. Findings are tracked from open to fixed. See [docs/audit.md](docs/audit.md).
+
 ## Inside Brine
 
 Brine runs Gunter in a container of its own with `gunter serve`: one MCP
@@ -231,7 +241,9 @@ user's review before the next one starts.
   signatures, updater with rollback protection, offline copy, checks on
   connect and on tools/list, repository template in `intel/template/`).
   Saltbe's publisher key and the public repository are still to be created.
-- [ ] Phase 3: knowledge packs and static app audit
+- [x] Phase 3: knowledge packs and static app audit (checklist, built-in
+  scanners, local OSV, osv-scanner/gitleaks adapters, guided review by the
+  CLI session, A–F report, finding tracking)
 - [ ] Phase 4: dynamic tests, only against verified targets
 - [ ] Phase 5: security metrics
 - [ ] Phase 6: SaaS vendor due diligence

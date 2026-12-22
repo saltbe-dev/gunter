@@ -167,3 +167,51 @@ func (c *Client) Texts(ctx context.Context, lang string) (map[string]string, err
 	var out map[string]string
 	return out, c.do(ctx, http.MethodGet, "/v1/texts?lang="+url.QueryEscape(lang), nil, &out)
 }
+
+// Knowledge returns a knowledge pack (Markdown) to load into a CLI session.
+func (c *Client) Knowledge(ctx context.Context, name string) (string, error) {
+	return c.text(ctx, "/v1/knowledge/"+url.PathEscape(name))
+}
+
+// Audit runs the static audit of a project mounted in Gunter's container
+// under one of its project_roots, and returns the report (JSON).
+func (c *Client) Audit(ctx context.Context, path string) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/audit?path="+url.QueryEscape(path), nil, &out)
+}
+
+// AuditPrompt returns what to load into the CLI session for the review.
+func (c *Client) AuditPrompt(ctx context.Context, path string) (string, error) {
+	return c.text(ctx, "/v1/audit/prompt?path="+url.QueryEscape(path))
+}
+
+// AuditImport sends the session's review (gunter-review/1).
+func (c *Client) AuditImport(ctx context.Context, path string, review json.RawMessage) (json.RawMessage, error) {
+	var out json.RawMessage
+	return out, c.do(ctx, http.MethodPost, "/v1/audit/import?path="+url.QueryEscape(path), review, &out)
+}
+
+func (c *Client) text(ctx context.Context, path string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(c.BaseURL, "/")+path, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.AdminToken)
+	resp, err := c.http().Do(req)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrUnavailable, err)
+	}
+	if resp.StatusCode/100 != 2 {
+		var e struct {
+			Error string `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		return "", &APIError{Status: resp.StatusCode, Message: e.Error}
+	}
+	return string(b), nil
+}

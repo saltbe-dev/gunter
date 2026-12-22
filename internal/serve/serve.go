@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -50,6 +51,10 @@ type FileConfig struct {
 	IntelURL string `json:"intel_url,omitempty"`
 	// IntelEvery is the update interval (default 6h).
 	IntelEvery string `json:"intel_every,omitempty"`
+	// ProjectRoots are the directories (inside Gunter's container) where
+	// Brine mounts project code read-only for audits. Audits through the
+	// admin API are refused outside them, and refused when this is empty.
+	ProjectRoots []string `json:"project_roots,omitempty"`
 }
 
 // LoadConfig reads and validates bridge.json. The file must be private.
@@ -132,6 +137,37 @@ type route struct {
 	pattern string
 	fn      http.HandlerFunc
 }
+
+// File returns the configuration.
+func (s *Service) File() *FileConfig { return s.cfg.File }
+
+// InRoots reports whether dir is inside one of the project roots.
+func (s *Service) InRoots(dir string) (string, bool) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", false
+	}
+	if real, err := filepath.EvalSymlinks(abs); err == nil {
+		abs = real
+	}
+	for _, r := range s.cfg.File.ProjectRoots {
+		rr, err := filepath.Abs(r)
+		if err != nil {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(rr); err == nil {
+			rr = real
+		}
+		if rel, err := filepath.Rel(rr, abs); err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+			return abs, true
+		}
+	}
+	return "", false
+}
+
+// WriteJSON and Error are helpers for extension routes.
+func WriteJSON(w http.ResponseWriter, v any)            { writeJSON(w, v) }
+func Error(w http.ResponseWriter, code int, msg string) { apiError(w, code, msg) }
 
 // Handle adds an admin API route (used by later phases). Call before Serve.
 func (s *Service) Handle(pattern string, fn http.HandlerFunc) {

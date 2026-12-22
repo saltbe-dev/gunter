@@ -29,9 +29,17 @@ type served struct {
 
 // startServe runs "gunter serve" with the given bridge.json servers.
 func (e *env) startServe(servers map[string]any, extraEnv ...string) *served {
+	return e.startServeWith(map[string]any{"servers": servers}, extraEnv...)
+}
+
+func (e *env) startServeWith(conf map[string]any, extraEnv ...string) *served {
 	e.t.Helper()
 	os.MkdirAll(e.home, 0o700)
-	cfg, _ := json.Marshal(map[string]any{"listen": "127.0.0.1:0", "servers": servers})
+	conf["listen"] = "127.0.0.1:0"
+	if _, ok := conf["intel_url"]; !ok {
+		conf["intel_url"] = "off"
+	}
+	cfg, _ := json.Marshal(conf)
 	if err := os.WriteFile(filepath.Join(e.home, "bridge.json"), cfg, 0o600); err != nil {
 		e.t.Fatal(err)
 	}
@@ -250,5 +258,31 @@ func TestServeContainerHost(t *testing.T) {
 		if resp.StatusCode != want {
 			t.Errorf("Host %s: got %d want %d", host, resp.StatusCode, want)
 		}
+	}
+}
+
+func TestServeAuditAPI(t *testing.T) {
+	e := newEnv(t)
+	app := copyVulnapp(t)
+	root := filepath.Dir(app)
+	s := e.startServeWith(map[string]any{"servers": map[string]any{}, "project_roots": []string{root}})
+	ctx := context.Background()
+	if _, err := s.admin.Audit(ctx, t.TempDir()); err == nil {
+		t.Fatal("audit outside project_roots accepted")
+	}
+	if _, err := s.admin.Audit(ctx, root+"/../"); err == nil {
+		t.Fatal("audit of a parent of project_roots accepted")
+	}
+	rep, err := s.admin.Audit(ctx, app)
+	if err != nil || !strings.Contains(string(rep), "idor-lookup") {
+		t.Fatalf("audit: %v %.200s", err, rep)
+	}
+	p, err := s.admin.AuditPrompt(ctx, app)
+	if err != nil || !strings.Contains(p, "GA-06") {
+		t.Fatalf("prompt: %v", err)
+	}
+	k, err := s.admin.Knowledge(ctx, "audit-checklist")
+	if err != nil || !strings.Contains(k, "GA-18") {
+		t.Fatalf("knowledge: %v", err)
 	}
 }

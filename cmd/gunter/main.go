@@ -61,6 +61,15 @@ Control:
   gunter init                      create ~/.gunter with an example policy
   gunter policy check              validate the policy file
 
+App audit (static; the guided review runs in the CLI session):
+  gunter audit run [DIR] [--no-external] [--osv DIR]   scan, track findings, write DIR/.gunter/report.md
+  gunter audit prompt [DIR]        knowledge packs + findings, for the CLI session
+  gunter audit import [--project DIR] REVIEW.json      merge the session's review
+  gunter audit report [DIR] [--format md|json]
+  gunter findings [DIR] | findings mark [--project DIR] ID fixed|false_positive|open
+  gunter knowledge [list | show NAME]
+  gunter osv update [--ecosystem npm,Go,PyPI]           refresh the local OSV database
+
 Gunter Intel (signed threat list, works offline with the last copy):
   gunter intel status | update [--url URL] | install LIST SIG
   gunter intel check [--name N] [--url U] [--package ECO:NAME@VER] [-- COMMAND...]
@@ -118,6 +127,14 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdIntel(home, rest, stdout, stderr)
 	case "policy":
 		cerr = cmdPolicy(home, rest, stdout)
+	case "audit":
+		cerr = cmdAudit(home, rest, stdout, stderr)
+	case "knowledge":
+		cerr = cmdKnowledge(rest, stdout)
+	case "osv":
+		cerr = cmdOSV(home, rest, stdout, stderr)
+	case "findings":
+		cerr = cmdFindings(home, rest, stdout, stderr)
 	case "token":
 		_, cerr = ensureToken(home)
 		if cerr == nil {
@@ -319,9 +336,6 @@ func cmdServe(home state.Home, args []string, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "gunter: serving on http://%s (MCP: /mcp/NAME, admin API: /v1)\n", addr)
 	})
 }
-
-// registerServeExtensions adds the admin API routes of later phases.
-func registerServeExtensions(svc *serve.Service, home state.Home) {}
 
 func cmdApprovals(home state.Home, out io.Writer) error {
 	l := &approval.Local{Dir: home.ApprovalsDir()}
