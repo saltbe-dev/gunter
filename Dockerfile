@@ -1,18 +1,21 @@
-# Gunter in a container of its own, as Brine runs it (Phase 1.5).
-# Build:  docker build -t gunter .
-# Run:    see docs/bridge.md (Brine mounts a private volume at /home/nonroot/.gunter).
-FROM golang:1.24 AS build
+# Gunter in a container of its own, as Brine runs it. See docs/brine-contract.md.
+# Build:  docker build --build-arg VERSION=vX.Y.Z -t gunter:vX.Y.Z .
+FROM golang:1.24-alpine AS build
 WORKDIR /src
 COPY . .
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" -o /gunter ./cmd/gunter
 
-# No shell, no package manager, runs as an unprivileged user. Stdio MCP
-# servers that need a runtime (node, python) need an image derived from one
-# that has it.
-FROM gcr.io/distroless/static-debian12:nonroot
+# Alpine + git (the fix flow makes branches and worktrees). No container
+# runtime, ever. Runs unprivileged; Brine runs it with --user set to the
+# owner of the project files. Stdio MCP servers that need node or python
+# need an image derived from this one.
+FROM alpine:3.20
+RUN apk add --no-cache git ca-certificates \
+ && adduser -D -h /home/gunter gunter
 COPY --from=build /gunter /usr/local/bin/gunter
-ENV GUNTER_HOME=/home/nonroot/.gunter
+ENV GUNTER_HOME=/home/gunter/.gunter
+USER gunter
 EXPOSE 8930
 ENTRYPOINT ["/usr/local/bin/gunter"]
 CMD ["serve"]

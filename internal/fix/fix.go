@@ -223,7 +223,7 @@ func clean(s string, max int) string {
 }
 
 func git(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.Command("git", append(append([]string{"-C", dir}, safeGit...), args...)...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_CONFIG_NOSYSTEM=1")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -231,6 +231,10 @@ func git(dir string, args ...string) (string, error) {
 	}
 	return strings.TrimSpace(string(out)), nil
 }
+
+// safeGit keeps the project's own git configuration from running code in
+// Gunter's container: no hooks, no fsmonitor, no pager.
+var safeGit = []string{"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.pager=cat"}
 
 // gitIdentity is used only for the commit Gunter makes of changes the
 // session left uncommitted.

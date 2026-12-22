@@ -147,7 +147,7 @@ func (r *Runner) Static(ctx context.Context, dir string) (*report.Report, error)
 		return nil, err
 	}
 	rep := report.Build(p, r.coverage(p), fixedSince(p, now), append(notes, res.Notes...), res.Tools)
-	return rep, r.Write(abs, rep)
+	return rep, r.writeBest(abs, rep)
 }
 
 // Import merges a review written by the CLI session.
@@ -174,7 +174,7 @@ func (r *Runner) Import(dir string, b []byte) (*report.Report, error) {
 		return nil, err
 	}
 	rep := report.Build(p, r.coverage(p), fixedSince(p, now), nil, nil)
-	return rep, r.Write(abs, rep)
+	return rep, r.writeBest(abs, rep)
 }
 
 // Report rebuilds the report from the store.
@@ -206,6 +206,15 @@ func (r *Runner) Write(abs string, rep *report.Report) error {
 		return err
 	}
 	return fsutil.WriteFileAtomic(filepath.Join(out, "report.md"), []byte(rep.Markdown()))
+}
+
+// writeBest writes the report files; on a read-only project (Brine may
+// mount code read-only) the report is still returned, with a note.
+func (r *Runner) writeBest(abs string, rep *report.Report) error {
+	if err := r.Write(abs, rep); err != nil {
+		rep.Notes = append(rep.Notes, "report files not written to the project ("+err.Error()+"); use the API or gunter audit report")
+	}
+	return nil
 }
 
 // Prompt is what Brine loads into the CLI session for the guided review:
@@ -278,5 +287,5 @@ func (r *Runner) Dynamic(ctx context.Context, dir string, plan *dynamic.Plan, op
 		return res, nil, err
 	}
 	rep := report.Build(p, r.coverage(p), fixedSince(p, now), append([]string{"dynamic target " + res.Target + ": " + res.How}, res.Skipped...), nil)
-	return res, rep, r.Write(abs, rep)
+	return res, rep, r.writeBest(abs, rep)
 }

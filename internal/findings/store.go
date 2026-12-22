@@ -292,7 +292,7 @@ func (p *Project) Mark(id, status, by, note string, now time.Time) error {
 
 // GitHead returns the current commit of dir, or "".
 func GitHead(dir string) string {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "HEAD").Output()
+	out, err := exec.Command("git", "-C", dir, "-c", "core.fsmonitor=false", "rev-parse", "HEAD").Output()
 	if err != nil {
 		return ""
 	}

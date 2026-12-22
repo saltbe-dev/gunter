@@ -107,7 +107,7 @@ connects into Brine and Gunter never holds container credentials.
 
 Pushing a `v*` tag runs `.github/workflows/release.yml`: tests, static
 binaries for linux and darwin (amd64, arm64) and `SHA256SUMS`. The
-`Dockerfile` builds the container image (distroless, non-root, no shell).
+`Dockerfile` builds the container image (Alpine with git, non-root, no container runtime). The full contract for Brine is [brine-contract.md](brine-contract.md).
 Stdio servers that need node or python need an image derived from one that
 has them.
 
