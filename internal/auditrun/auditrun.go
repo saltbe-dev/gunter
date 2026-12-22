@@ -289,3 +289,23 @@ func (r *Runner) Dynamic(ctx context.Context, dir string, plan *dynamic.Plan, op
 	rep := report.Build(p, r.coverage(p), fixedSince(p, now), append([]string{"dynamic target " + res.Target + ": " + res.How}, res.Skipped...), nil)
 	return res, rep, r.writeBest(abs, rep)
 }
+
+// Pentest records the findings of a pentest plugin run in the project of
+// dir, closing earlier findings of the same plugin and target that are
+// gone (for a re-test limited to some checks, only those).
+func (r *Runner) Pentest(dir string, origin, tool string, rules []string, found []findings.Finding) (*report.Report, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	p, abs, err := r.Project(dir)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC()
+	p.Record(findings.Scan{Kind: "pentest", Sources: []string{findings.SourcePentest}, Targets: []string{"GET " + origin},
+		Rules: rules, Scope: "pentest " + tool + " " + origin, Commit: findings.GitHead(abs), Time: now}, found)
+	if err := r.Store().Save(p); err != nil {
+		return nil, err
+	}
+	rep := report.Build(p, r.coverage(p), fixedSince(p, now), []string{"pentest plugin " + tool + " against " + origin}, nil)
+	return rep, r.writeBest(abs, rep)
+}

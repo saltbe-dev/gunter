@@ -270,11 +270,12 @@ func (c *Client) FixJobs(ctx context.Context, path string) (json.RawMessage, err
 	return out, c.do(ctx, http.MethodGet, "/v1/fix"+q, nil, &out)
 }
 
-// FixDone tells Gunter the session finished: Gunter re-tests. target is
-// the URL of the fixed app for dynamic findings.
-func (c *Client) FixDone(ctx context.Context, job, note, target string) (json.RawMessage, error) {
+// FixDone tells Gunter the session finished: Gunter re-tests. Re-tests of
+// dynamic and pentest findings can take minutes: give the client a longer
+// HTTP timeout.
+func (c *Client) FixDone(ctx context.Context, job string, d FixDoneRequest) (json.RawMessage, error) {
 	var out json.RawMessage
-	return out, c.do(ctx, http.MethodPost, "/v1/fix/"+url.PathEscape(job)+"/done", map[string]string{"note": note, "target": target}, &out)
+	return out, c.do(ctx, http.MethodPost, "/v1/fix/"+url.PathEscape(job)+"/done", d, &out)
 }
 
 // FixApprove records the user's approval of a re-tested fix. Call it only
@@ -287,4 +288,17 @@ func (c *Client) FixApprove(ctx context.Context, job, by string) (json.RawMessag
 // FixCancel stops a job and removes its worktree and branch.
 func (c *Client) FixCancel(ctx context.Context, job, by string) error {
 	return c.do(ctx, http.MethodPost, "/v1/fix/"+url.PathEscape(job)+"/cancel", map[string]string{"by": by}, nil)
+}
+
+// Pentest runs a pentest plugin (Phase 6.6) against an authorized target
+// and records its findings in the project at path (optional). It blocks
+// until Brine has answered the pentest_run request, so Brine's requests
+// loop must run on its own goroutine.
+func (c *Client) Pentest(ctx context.Context, path string, body map[string]any) (json.RawMessage, error) {
+	var out json.RawMessage
+	q := ""
+	if path != "" {
+		q = "?path=" + url.QueryEscape(path)
+	}
+	return out, c.do(ctx, http.MethodPost, "/v1/pentest"+q, body, &out)
 }

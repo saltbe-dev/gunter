@@ -293,3 +293,35 @@ wire types (`FixSession`, `FixReady`, `FixHelp`, `MemoryNote`, …), `Route`,
 7. Requests loop (`fix_session`, `fix_ready`, `fix_help`, `memory`, and the
    kinds below).
 8. Ask the user before any push or merge.
+
+## 13. Pentest plugins (Phase 6.6)
+
+Off by default: `"pentest": {"enabled": true, "nuclei_image":
+"projectdiscovery/nuclei@sha256:…", "nuclei_templates": "VOLUME",
+"timeout_seconds": 900}` in `bridge.json`. Brine keeps a named volume with
+the nuclei templates, updated **outside** scoped runs.
+
+- `GET /v1/pentest/plugins` → `[{"name":"nuclei","license":"MIT","enabled"}]`.
+- `POST /v1/pentest[?path=P]` `{"plugin":"nuclei","target":"http://app:8080/",
+  "env":"local"|"staging","rate":5,"containers":[{"name","addr"}]}` →
+  `{"result":{plugin, target, authorization, findings, dropped_out_of_scope,
+  exit_code, spec},"report":{…},"fix_jobs":[…]}`. It **blocks** until Brine
+  answers the `pentest_run` request below: run the requests loop on its
+  own goroutine and give this call a long HTTP timeout. 403: plugins off,
+  or target not authorized (localhost, unverified domain, production);
+  502: Brine could not run it.
+- Request `pentest_run`, payload `PentestSpec`: `{plugin, image, args[],
+  mounts:[{source (named volume), target, read_only}], tmpfs[], env{},
+  egress:[{host, ip, port}], user, read_only_rootfs, cap_drop:["ALL"],
+  no_new_privileges, memory_mb, cpus, pids, timeout_seconds,
+  max_output_bytes}`. Brine runs exactly that image with exactly those
+  arguments and limits, on a network where the container can reach **only**
+  the `egress` IP:port pairs (e.g. an internal network holding just the
+  target container, or a firewall rule); never the host network, never the
+  Docker socket. Kill it after `timeout_seconds`. Answer
+  `{"ok":true,"result":{"exit_code":0,"stdout":"…JSONL…","stderr":"…"}}`
+  (stdout ≤ `max_output_bytes`), or `ok:false` with the error.
+- Pentest findings enter the fix flow (§9). Their re-test queues another
+  `pentest_run` limited to one template; pass `target` and `containers` in
+  `POST /v1/fix/ID/done` (`bridge.FixDoneRequest`).
+- Strix is not offered: it needs the host's container runtime.

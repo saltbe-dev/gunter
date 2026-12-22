@@ -151,7 +151,57 @@ const (
 	// RequestMemory asks Brine to keep a lesson in the project memory.
 	// Payload: MemoryNote.
 	RequestMemory = "memory"
+	// RequestPentestRun asks Brine to run a pentest plugin container
+	// (Phase 6.6). Payload: PentestSpec. Result: PentestOutput. Gunter
+	// waits for the answer; Brine must apply every limit of the spec.
+	RequestPentestRun = "pentest_run"
 )
+
+// PentestEgress is one destination a plugin container may reach.
+type PentestEgress struct {
+	Host string `json:"host"`
+	IP   string `json:"ip"`
+	Port int    `json:"port"`
+}
+
+// PentestMount is a named volume Brine manages (for example the nuclei
+// templates), mounted into the plugin container.
+type PentestMount struct {
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	ReadOnly bool   `json:"read_only"`
+}
+
+// PentestSpec is the container Brine runs for a pentest plugin: this
+// image, these arguments, this user, and network egress to Egress only
+// (no other destination, no DNS beyond what the target needs, no host
+// network), with the listed hardening and limits. Kill it after
+// TimeoutSeconds and return at most MaxOutputBytes of stdout.
+type PentestSpec struct {
+	Plugin          string            `json:"plugin"`
+	Image           string            `json:"image"`
+	Args            []string          `json:"args"`
+	Mounts          []PentestMount    `json:"mounts,omitempty"`
+	Tmpfs           []string          `json:"tmpfs,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
+	Egress          []PentestEgress   `json:"egress"`
+	User            string            `json:"user"`
+	ReadOnlyRootfs  bool              `json:"read_only_rootfs"`
+	CapDrop         []string          `json:"cap_drop"`
+	NoNewPrivileges bool              `json:"no_new_privileges"`
+	MemoryMB        int               `json:"memory_mb"`
+	CPUs            float64           `json:"cpus"`
+	Pids            int               `json:"pids"`
+	TimeoutSeconds  int               `json:"timeout_seconds"`
+	MaxOutputBytes  int               `json:"max_output_bytes"`
+}
+
+// PentestOutput is Brine's answer to RequestPentestRun.
+type PentestOutput struct {
+	ExitCode int    `json:"exit_code"`
+	Stdout   string `json:"stdout"`
+	Stderr   string `json:"stderr,omitempty"`
+}
 
 // FixFinding is the finding a fix session works on. Evidence is redacted.
 type FixFinding struct {
@@ -184,6 +234,22 @@ type FixSession struct {
 	Snippet     string     `json:"snippet,omitempty"` // redacted
 	LastResult  string     `json:"last_result,omitempty"`
 	Prompt      string     `json:"prompt"`
+}
+
+// Container is a session container Brine declares as a test target: its
+// name on Brine's network and its private IP.
+type Container struct {
+	Name string `json:"name"`
+	Addr string `json:"addr"`
+}
+
+// FixDoneRequest is the body of POST /v1/fix/ID/done. Target and
+// Containers are for findings of dynamic tests and pentest plugins: the
+// fixed app running from the worktree.
+type FixDoneRequest struct {
+	Note       string      `json:"note"`
+	Target     string      `json:"target,omitempty"`
+	Containers []Container `json:"containers,omitempty"`
 }
 
 // FixSessionResult is Brine's optional answer to RequestFixSession.

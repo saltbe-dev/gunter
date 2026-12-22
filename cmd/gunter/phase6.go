@@ -9,6 +9,7 @@ import (
 	"github.com/saltbe-dev/gunter/internal/auditrun"
 	"github.com/saltbe-dev/gunter/internal/dynamic"
 	"github.com/saltbe-dev/gunter/internal/fix"
+	"github.com/saltbe-dev/gunter/internal/pentest"
 	"github.com/saltbe-dev/gunter/internal/serve"
 	"github.com/saltbe-dev/gunter/internal/state"
 	"github.com/saltbe-dev/gunter/internal/vendor"
@@ -120,6 +121,8 @@ func registerPhase6(svc *serve.Service, home state.Home, runner *auditrun.Runner
 // approve only after the user said yes.
 func registerPhase65(svc *serve.Service, home state.Home, runner *auditrun.Runner) {
 	m := fixManager(home, runner)
+	m.PentestConfig = svc.File().PentestConfig()
+	m.Pentest = pentest.BrineExecutor{Queue: m.Queue}
 	inRoots := func(w http.ResponseWriter, p string) (string, bool) {
 		abs, ok := svc.InRoots(p)
 		if !ok || p == "" || len(svc.File().ProjectRoots) == 0 {
@@ -191,6 +194,7 @@ func registerPhase65(svc *serve.Service, home state.Home, runner *auditrun.Runne
 		var body struct {
 			Finding string          `json:"finding"`
 			Plan    json.RawMessage `json:"plan"`
+			Env     string          `json:"env"`
 		}
 		if err := readJSON(r, &body); err != nil {
 			serve.Error(w, http.StatusBadRequest, "invalid body")
@@ -204,6 +208,7 @@ func registerPhase65(svc *serve.Service, home state.Home, runner *auditrun.Runne
 			}
 			opt.Plan = savePlan(home, body.Plan)
 		}
+		opt.Env = body.Env
 		j, err := m.Start(r.Context(), abs, body.Finding, opt)
 		job(w, j, err)
 	})
@@ -253,4 +258,5 @@ func registerPhase65(svc *serve.Service, home state.Home, runner *auditrun.Runne
 		j, err := m.FalsePositive(r.PathValue("id"), "brine:"+body.By, body.Note)
 		job(w, j, err)
 	})
+	registerPhase66(svc, home, runner, m)
 }

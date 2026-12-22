@@ -92,6 +92,16 @@ then a person is asked. Approving closes the finding in the metrics, and the
 lesson goes to the project memory. Gunter never merges or pushes. See
 [docs/fix.md](docs/fix.md).
 
+## Pentest plugins
+
+Off by default. Gunter runs existing pentesters as plugins in a container,
+starting with nuclei (MIT), only against session containers or verified
+domains, never production. Gunter never runs containers itself: it hands
+Brine a locked spec (image, arguments, the only addresses it may reach,
+limits) and drops any result outside the target. Findings go into the
+report, the metrics and the fix flow. Strix is not offered: it needs the
+host's container runtime. See [docs/pentest.md](docs/pentest.md).
+
 ## Vendor due diligence
 
 `gunter vendor new NAME --domain D` starts a 22-item checklist for a SaaS
@@ -297,7 +307,9 @@ user's review before the next one starts.
   branch/worktree, fix sessions requested from Brine, re-test, 3 attempts,
   diff and PR text for approval, metrics and project memory; tested with an
   IDOR in `testdata/vulnapp`)
-- [ ] Phase 6.6: pentest plugins (proposed, to be confirmed)
+- [x] Phase 6.6: pentest plugins (`PentestPlugin` interface, nuclei in a
+  container run by Brine with a locked scope, findings into the fix flow;
+  Strix left out)
 - [ ] Phase 7: optional cloud connector (proposed, to be confirmed)
 
 ## Development

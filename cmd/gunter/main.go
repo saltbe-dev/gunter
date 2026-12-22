@@ -81,6 +81,10 @@ Find, fix, test again (fix sessions run in Brine; nothing is merged without appr
   gunter fix mode [--project DIR] find|fix | start [--project DIR] [--plan P] FINDING | list
   gunter fix prompt JOB | done JOB [--note T] [--target URL] | approve JOB | cancel JOB
 
+Pentest plugins (off by default; containers run by Brine or by you, never by Gunter):
+  gunter pentest plugins | command [--env E] [--container N=IP] URL
+  gunter pentest import [--project DIR] --target URL OUTPUT.jsonl
+
 Vendor due diligence (public evidence only; no evidence = not verified):
   gunter vendor new NAME --domain DOMAIN | list | prompt ID | report ID [--format md|json]
   gunter vendor set ID ITEM STATUS [--url URL --quote TEXT] | import ID FILE
@@ -157,6 +161,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdFalsePositive(home, rest, stdout, stderr)
 	case "metrics":
 		cerr = cmdMetrics(home, rest, stdout, stderr)
+	case "pentest":
+		cerr = cmdPentest(home, rest, stdout, stderr)
 	case "fix":
 		cerr = cmdFix(home, rest, stdout, stderr)
 	case "vendor":

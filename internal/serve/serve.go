@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/saltbe-dev/gunter/internal/pentest"
 	"io"
 	"net"
 	"net/http"
@@ -55,6 +56,17 @@ type FileConfig struct {
 	// Brine mounts project code read-only for audits. Audits through the
 	// admin API are refused outside them, and refused when this is empty.
 	ProjectRoots []string `json:"project_roots,omitempty"`
+	// Pentest configures the pentest plugins (off by default). Brine runs
+	// their containers; Gunter never does.
+	Pentest *pentest.Config `json:"pentest,omitempty"`
+}
+
+// PentestConfig returns the plugin configuration (zero value = off).
+func (c *FileConfig) PentestConfig() pentest.Config {
+	if c.Pentest == nil {
+		return pentest.Config{}
+	}
+	return *c.Pentest
 }
 
 // LoadConfig reads and validates bridge.json. The file must be private.

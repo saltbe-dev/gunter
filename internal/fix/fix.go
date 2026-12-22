@@ -32,6 +32,7 @@ import (
 	"github.com/saltbe-dev/gunter/internal/dynamic"
 	"github.com/saltbe-dev/gunter/internal/findings"
 	"github.com/saltbe-dev/gunter/internal/fsutil"
+	"github.com/saltbe-dev/gunter/internal/pentest"
 	"github.com/saltbe-dev/gunter/internal/scan"
 )
 
@@ -66,15 +67,17 @@ type Attempt struct {
 
 // Job is one finding being fixed.
 type Job struct {
-	ID          string            `json:"id"`
-	ProjectID   string            `json:"project_id"`
-	Project     string            `json:"project"`  // absolute project dir
-	Worktree    string            `json:"worktree"` // absolute worktree root
-	Sub         string            `json:"sub,omitempty"`
-	Branch      string            `json:"branch"`
-	Base        string            `json:"base"`
-	Finding     findings.Finding  `json:"finding"`
-	Plan        string            `json:"plan,omitempty"` // dynamic plan for re-tests
+	ID        string           `json:"id"`
+	ProjectID string           `json:"project_id"`
+	Project   string           `json:"project"`  // absolute project dir
+	Worktree  string           `json:"worktree"` // absolute worktree root
+	Sub       string           `json:"sub,omitempty"`
+	Branch    string           `json:"branch"`
+	Base      string           `json:"base"`
+	Finding   findings.Finding `json:"finding"`
+	Plan      string           `json:"plan,omitempty"` // dynamic plan for re-tests
+	// Env of the target, for re-tests of pentest findings.
+	Env         string            `json:"env,omitempty"`
 	Status      string            `json:"status"`
 	MaxAttempts int               `json:"max_attempts"`
 	Attempts    []Attempt         `json:"attempts,omitempty"`
@@ -108,6 +111,13 @@ type Manager struct {
 	MaxAttempts int
 	MaxActive   int
 	Now         func() time.Time
+	// Pentest re-runs plugins for pentest findings (Brine runs the
+	// container). Nil: such findings cannot be re-tested.
+	Pentest       pentest.Executor
+	PentestConfig pentest.Config
+	// PentestLocal allows localhost targets (standalone: the user ran the
+	// container on the host network).
+	PentestLocal bool
 }
 
 func (m *Manager) now() time.Time {
@@ -252,6 +262,7 @@ func (m *Manager) SetMode(dir, mode string) error {
 // StartOptions tune Start.
 type StartOptions struct {
 	Plan string // dynamic plan file, for findings of dynamic tests
+	Env  string // target environment, for pentest findings (local, staging)
 }
 
 // Start opens a fix job for one open finding.
@@ -315,7 +326,7 @@ func (m *Manager) Start(ctx context.Context, dir, findingID string, opt StartOpt
 	rand.Read(rb)
 	now := m.now()
 	j := &Job{ID: hex.EncodeToString(rb), ProjectID: p.ID, Project: abs, Sub: sub, Base: base, Finding: t.Finding,
-		Plan: opt.Plan, Status: Fixing, MaxAttempts: m.MaxAttempts, Created: now, Updated: now, Requests: map[string]string{}}
+		Plan: opt.Plan, Env: opt.Env, Status: Fixing, MaxAttempts: m.MaxAttempts, Created: now, Updated: now, Requests: map[string]string{}}
 	if j.MaxAttempts <= 0 {
 		j.MaxAttempts = DefaultMaxAttempts
 	}
@@ -462,7 +473,7 @@ func (m *Manager) Prompt(j *Job) string {
 		fmt.Fprintf(&b, "\n## Last re-test failed\n\n%s\n", j.Attempts[n-1].Result)
 	}
 	fmt.Fprintf(&b, "\nWhen done: `gunter fix done %s --note \"what you changed\"`", j.ID)
-	if j.Plan != "" {
+	if j.Plan != "" || f.Source == findings.SourcePentest {
 		b.WriteString(" with `--target URL` of the fixed app running from the worktree (localhost or a session container)")
 	}
 	fmt.Fprintf(&b, ".\nIf the finding is wrong: `gunter fix false-positive %s --note \"why\"`.\n", j.ID)
@@ -581,8 +592,11 @@ func (m *Manager) prBody(j *Job, stat string) string {
 		fmt.Fprintf(&b, "**What changed (from the session):** %s\n\n", last.Note)
 	}
 	how := "static scan of the branch"
-	if j.Plan != "" {
+	switch {
+	case j.Plan != "":
 		how = "dynamic test of the fixed app and static scan of the branch"
+	case f.Source == findings.SourcePentest:
+		how = "the same " + f.Tool + " check against the fixed app, and static scan of the branch"
 	}
 	fmt.Fprintf(&b, "**Re-test:** %s, attempt %d of %d. The finding is gone and no new high or critical finding appeared.\n\n", how, last.N, j.MaxAttempts)
 	if f.Secret != nil || f.Source == findings.SourceSecrets {
@@ -622,7 +636,7 @@ func (m *Manager) retest(ctx context.Context, j *Job, opt DoneOptions) (string, 
 		return "", nil, err
 	}
 	still := ""
-	if f.Source != findings.SourceDynamic {
+	if f.Source != findings.SourceDynamic && f.Source != findings.SourcePentest {
 		for _, g := range res.Findings {
 			if sameStatic(f, g) {
 				still = fmt.Sprintf("The finding is still there: %s (%s).", g.Evidence, g.Rule)
@@ -641,6 +655,13 @@ func (m *Manager) retest(ctx context.Context, j *Job, opt DoneOptions) (string, 
 		if findings.SeverityRank(g.Severity) <= 1 && !known[key(g)] {
 			introduced = append(introduced, fmt.Sprintf("The change adds a %s finding: %s at %s:%d.", g.Severity, g.Title, g.File, g.Line))
 		}
+	}
+	if f.Source == findings.SourcePentest {
+		s, err := m.retestPentest(ctx, j, opt)
+		if err != nil {
+			return "", nil, err
+		}
+		still = s
 	}
 	if f.Source == findings.SourceDynamic {
 		s, err := m.retestDynamic(ctx, j, opt)
@@ -697,6 +718,44 @@ func key(g findings.Finding) string { return g.Rule + "\x00" + g.File + "\x00" +
 func (m *Manager) scanOptions(f findings.Finding) scan.Options {
 	r := m.Runner
 	return scan.Options{Key: r.Key, OSVDirs: r.OSV(), External: f.Source == findings.SourceTool && r.External, LookPath: r.LookPath}
+}
+
+// retestPentest runs the same plugin check again against the fixed app.
+func (m *Manager) retestPentest(ctx context.Context, j *Job, opt DoneOptions) (string, error) {
+	f := j.Finding
+	if m.Pentest == nil || !m.PentestConfig.Enabled {
+		return "", fmt.Errorf("%w: pentest plugins are not available here (they run through Brine)", ErrInconclusive)
+	}
+	plugin, err := pentest.Get(f.Tool)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	target := opt.Target
+	if target == "" {
+		_, raw, _ := strings.Cut(f.Target, " ")
+		if u, err := url.Parse(raw); err == nil {
+			target = u.Scheme + "://" + u.Host + "/"
+		}
+	}
+	v := opt.Dynamic.Verifier
+	if v == nil {
+		v = dynamic.DefaultVerifier(m.Runner.Home.VerifyDir())
+	}
+	scope, err := pentest.Authorize(ctx, target, j.Env, opt.Dynamic.Containers, v, m.PentestLocal)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	scope.Only = []string{strings.TrimPrefix(f.Rule, "nuclei:")}
+	res, err := pentest.Run(ctx, plugin, scope, m.PentestConfig, m.Pentest)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInconclusive, err)
+	}
+	for _, g := range res.Findings {
+		if g.Rule == f.Rule && methodPath(g.Target) == methodPath(f.Target) {
+			return fmt.Sprintf("The %s check still finds it: %s", f.Tool, g.Evidence), nil
+		}
+	}
+	return "", nil
 }
 
 // sameStatic matches a finding of the re-test with the one being fixed.
@@ -802,6 +861,11 @@ func (m *Manager) FalsePositive(id, by, note string) (*Job, error) {
 // "fix" mode, up to MaxActive at a time. Plan is used for dynamic findings
 // (without a plan they are skipped).
 func (m *Manager) Auto(ctx context.Context, dir, plan string) ([]*Job, error) {
+	return m.AutoEnv(ctx, dir, plan, "")
+}
+
+// AutoEnv is Auto with the target environment of pentest findings.
+func (m *Manager) AutoEnv(ctx context.Context, dir, plan, env string) ([]*Job, error) {
 	p, _, err := m.Runner.Project(dir)
 	if err != nil || p.FixMode != ModeFix {
 		return nil, err
@@ -830,7 +894,7 @@ func (m *Manager) Auto(ctx context.Context, dir, plan string) ([]*Job, error) {
 		if busy[f.ID] || findings.SeverityRank(f.Severity) > 1 || f.Source == findings.SourceReview || (f.Source == findings.SourceDynamic && plan == "") {
 			continue
 		}
-		j, err := m.Start(ctx, dir, f.ID, StartOptions{Plan: plan})
+		j, err := m.Start(ctx, dir, f.ID, StartOptions{Plan: plan, Env: env})
 		if err != nil {
 			return out, err
 		}

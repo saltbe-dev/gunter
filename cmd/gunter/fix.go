@@ -20,6 +20,7 @@ import (
 	"github.com/saltbe-dev/gunter/internal/dynamic"
 	"github.com/saltbe-dev/gunter/internal/fix"
 	"github.com/saltbe-dev/gunter/internal/fsutil"
+	"github.com/saltbe-dev/gunter/internal/pentest"
 	"github.com/saltbe-dev/gunter/internal/state"
 	"github.com/saltbe-dev/gunter/internal/termsafe"
 )
@@ -65,6 +66,8 @@ func cmdFix(home state.Home, args []string, out, stderr io.Writer) error {
 	plan := fs.String("plan", "", "dynamic test plan (start)")
 	note := fs.String("note", "", "what was changed, or why")
 	target := fs.String("target", "", "URL of the fixed app for dynamic re-tests (done)")
+	env := fs.String("env", "", "target environment for pentest findings (start)")
+	pout := fs.String("pentest-output", "", "output of the plugin re-run you ran yourself (done, pentest findings)")
 	var cs containerFlags
 	fs.Var(&cs, "container", "NAME=IP of a session container (repeatable)")
 	pos, rest := "", args[1:]
@@ -111,7 +114,7 @@ func cmdFix(home state.Home, args []string, out, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		j, err := m.Start(ctx, *project, id, fix.StartOptions{Plan: *plan})
+		j, err := m.Start(ctx, *project, id, fix.StartOptions{Plan: *plan, Env: *env})
 		if err != nil {
 			return err
 		}
@@ -153,6 +156,13 @@ func cmdFix(home state.Home, args []string, out, stderr io.Writer) error {
 		fmt.Fprint(out, m.Prompt(j))
 		return nil
 	case "done":
+		if *pout != "" {
+			b, err := fsutil.ReadFileLimit(*pout, pentest.MaxOutput)
+			if err != nil {
+				return err
+			}
+			m.Pentest, m.PentestConfig, m.PentestLocal = fileExecutor{b}, pentest.Config{Enabled: true}, true
+		}
 		j, err = m.Done(ctx, id, fix.DoneOptions{Note: *note, Target: *target, Dynamic: dynamic.Options{Containers: cs}})
 		if err != nil {
 			return err
