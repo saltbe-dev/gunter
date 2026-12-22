@@ -46,7 +46,7 @@ func loadCorpus(t *testing.T, split, kind string) []corpusCase {
 }
 
 type rates struct {
-	pos, tp, neg, fp int
+	pos, tp, neg, fp    int
 	misses, falseAlarms []string
 }
 
