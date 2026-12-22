@@ -71,6 +71,14 @@ or a `/.well-known/` file. Other hosts get one plain GET and nothing else.
 Production is read-only; tests that write ask for approval first. Gunter
 limits its own request rate. See [docs/dynamic.md](docs/dynamic.md).
 
+## Metrics
+
+`gunter metrics` shows, per project or for all: open findings per severity,
+unfixed rate, mean time to fix, vulnerable dependencies and how long they
+have been open, grades over time, firewall statistics (blocks, approvals,
+suspended tools, false positives) and coverage. Brine's Gunter tab gets the
+same as JSON. See [docs/metrics.md](docs/metrics.md).
+
 ## Inside Brine
 
 Brine runs Gunter in a container of its own with `gunter serve`: one MCP
@@ -256,7 +264,9 @@ user's review before the next one starts.
 - [x] Phase 4: dynamic tests, only against authorized targets (target
   verification, scope-locked rate-limited client, 8 categories, approval
   for writes, tested against `testdata/vulnapp`)
-- [ ] Phase 5: security metrics
+- [x] Phase 5: security metrics (finding tracking, mean time to fix,
+  dependencies, grade history, firewall statistics, false positives,
+  coverage; `gunter metrics` and `/v1/metrics`)
 - [ ] Phase 6: SaaS vendor due diligence
 - [ ] Phase 6.5: find, fix and test again
 - [ ] Phase 6.6: pentest plugins (proposed, to be confirmed)

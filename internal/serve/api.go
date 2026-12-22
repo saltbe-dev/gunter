@@ -254,7 +254,21 @@ func (a *api) reviewTool(w http.ResponseWriter, r *http.Request) {
 		if rv.By != "" {
 			by = "brine:" + rv.By
 		}
+		var held *state.ToolRecord
+		if p, err := a.home().LoadPins(server); err == nil {
+			if t := p.Tools[tool]; t != nil && t.Status == state.StatusQuarantined && len(t.Findings) > 0 && t.CurrentHash == rv.Hash {
+				held = t
+			}
+		}
 		err = a.home().ApproveDefinition(server, tool, rv.Hash, by)
+		if err == nil && held != nil {
+			var rules []string
+			for _, f := range held.Findings {
+				rules = append(rules, f.Rule)
+			}
+			_ = (&audit.Logger{Path: a.home().LogPath()}).Log(audit.Entry{Server: server, Tool: tool, Event: "review",
+				Decision: "false_positive", Reason: "held tool approved by " + by, Rules: rules})
+		}
 	case "reject":
 		err = a.home().RejectDefinition(server, tool, rv.Hash)
 	default:

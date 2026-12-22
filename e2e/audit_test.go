@@ -158,6 +158,11 @@ func TestAuditVulnapp(t *testing.T) {
 	if !closed {
 		t.Fatalf("fixed finding not closed: %+v", r.FixedNow)
 	}
+	// the panel shows the time to fix
+	m := e.mustCLI("metrics", "--project", app)
+	if !strings.Contains(m, "Mean time to fix: ") || strings.Contains(m, "Mean time to fix: –") || !strings.Contains(m, "lodash") {
+		t.Fatalf("metrics: %s", m)
+	}
 	// the review finding stays open: a static scan does not close it
 	for _, f := range r.FixedNow {
 		if f.Rule == "review" {

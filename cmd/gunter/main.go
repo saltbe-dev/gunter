@@ -60,6 +60,8 @@ Control:
   gunter log [-n N]                show recent log entries (metadata)
   gunter init                      create ~/.gunter with an example policy
   gunter policy check              validate the policy file
+  gunter false-positive --server S --tool T [--rules R1,R2] [--note TEXT]
+                                   record that a firewall block or mark was wrong
   gunter token                     print the path of the HTTP token file
   gunter version
 
@@ -71,6 +73,9 @@ App audit (static; the guided review runs in the CLI session):
   gunter findings [DIR] | findings mark [--project DIR] ID fixed|false_positive|open
   gunter knowledge [list | show NAME]
   gunter osv update [--ecosystem npm,Go,PyPI]           refresh the local OSV database
+
+Metrics:
+  gunter metrics [--project DIR] [--json]   findings, time to fix, dependencies, grades, firewall, coverage
 
 Dynamic tests (only localhost, session containers or verified domains):
   gunter target verify DOMAIN      how to prove you control a domain (DNS TXT or /.well-known/)
@@ -140,6 +145,10 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		cerr = cmdOSV(home, rest, stdout, stderr)
 	case "findings":
 		cerr = cmdFindings(home, rest, stdout, stderr)
+	case "false-positive":
+		cerr = cmdFalsePositive(home, rest, stdout, stderr)
+	case "metrics":
+		cerr = cmdMetrics(home, rest, stdout, stderr)
 	case "target":
 		cerr = cmdTarget(home, rest, stdout, stderr)
 	case "dynamic":
@@ -494,6 +503,11 @@ func toolAction(home state.Home, action, server, tool string, out io.Writer) err
 	case "approve":
 		if err := home.ApproveDefinition(server, tool, r.CurrentHash, who()); err != nil {
 			return err
+		}
+		if r.Status == state.StatusQuarantined && len(r.Findings) > 0 {
+			// A person approved a tool the rules held: a false positive.
+			_ = (&audit.Logger{Path: home.LogPath()}).Log(audit.Entry{Server: server, Tool: tool, Event: "review", Decision: "false_positive",
+				Reason: "held tool approved by " + who(), Rules: ruleNames(r)})
 		}
 		fmt.Fprintf(out, "Pinned %s/%s at %s\n", server, termsafe.Clean(tool, 80), r.CurrentHash)
 	case "reject":
