@@ -9,6 +9,7 @@ import (
 	"os"
 	"sort"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/saltbe-dev/gunter/bridge"
@@ -21,8 +22,9 @@ import (
 
 // api is the admin API for Brine.
 type api struct {
-	svc *Service
-	mux *http.ServeMux
+	svc  *Service
+	once sync.Once
+	mux  *http.ServeMux
 }
 
 func apiError(w http.ResponseWriter, code int, msg string) {
@@ -48,7 +50,7 @@ func (a *api) approvals() *approval.Local { return &approval.Local{Dir: a.home()
 func (a *api) requests() *brinereq.Queue  { return &brinereq.Queue{Dir: a.home().RequestsDir()} }
 
 func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if a.mux == nil {
+	a.once.Do(func() {
 		m := http.NewServeMux()
 		m.HandleFunc("GET /v1/health", a.health)
 		m.HandleFunc("GET /v1/status", a.status)
@@ -68,7 +70,7 @@ func (a *api) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			m.HandleFunc(h.pattern, h.fn)
 		}
 		a.mux = m
-	}
+	})
 	a.mux.ServeHTTP(w, r)
 }
 
