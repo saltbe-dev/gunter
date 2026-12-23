@@ -137,15 +137,17 @@ func (r *Runner) Static(ctx context.Context, dir string) (*report.Report, error)
 		return nil, err
 	}
 	now := time.Now().UTC()
-	sources := []string{findings.SourceStatic, findings.SourceSecrets, findings.SourceDeps}
-	if len(res.Tools) > 0 {
-		sources = append(sources, findings.SourceTool)
-	}
-	if len(osv) == 0 {
+	sources := []string{findings.SourceStatic, findings.SourceSecrets, findings.SourceTool}
+	if len(osv) > 0 {
 		// Without an OSV copy, dependency findings were not re-checked.
-		sources = []string{findings.SourceStatic, findings.SourceSecrets}
+		sources = append(sources, findings.SourceDeps)
 	}
-	p.Record(findings.Scan{Kind: "static", Sources: sources, Scope: "static", Commit: findings.GitHead(abs), Time: now}, res.Findings)
+	var tools []string
+	for _, t := range res.Tools {
+		name, _, _ := strings.Cut(t, " ")
+		tools = append(tools, name)
+	}
+	p.Record(findings.Scan{Kind: "static", Sources: sources, Tools: tools, Scope: "static", Commit: findings.GitHead(abs), Time: now}, res.Findings)
 	p.Coverage.Static = now
 	if err := r.Store().Save(p); err != nil {
 		return nil, err

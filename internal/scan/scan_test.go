@@ -121,7 +121,7 @@ func TestExternalAdapters(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	os.Mkdir(bin, 0o755)
-	os.WriteFile(filepath.Join(bin, "gitleaks"), []byte("#!/bin/sh\necho '[{\"RuleID\":\"github-pat\",\"File\":\"'\"$7\"'/a.env\",\"StartLine\":3,\"Secret\":\"REDACTED\",\"Fingerprint\":\"x\"}]'\nexit 1\n"), 0o755)
+	os.WriteFile(filepath.Join(bin, "gitleaks"), []byte("#!/bin/sh\necho '[{\"RuleID\":\"github-pat\",\"File\":\"'\"$7\"'/a.env\",\"StartLine\":3,\"Secret\":\"REDACTED\",\"Fingerprint\":\"x\"},{\"RuleID\":\"generic-api-key\",\"File\":\"'\"$7\"'/.gunter/report.json\",\"StartLine\":9}]'\nexit 1\n"), 0o755)
 	os.WriteFile(filepath.Join(bin, "osv-scanner"), []byte("#!/bin/sh\necho '{\"results\":[{\"source\":{\"path\":\"/p/package-lock.json\"},\"packages\":[{\"package\":{\"name\":\"minimist\",\"version\":\"1.2.0\",\"ecosystem\":\"npm\"},\"vulnerabilities\":[{\"id\":\"GHSA-xvch-5gv4-984h\",\"summary\":\"Prototype Pollution\",\"aliases\":[\"CVE-2021-44906\"]}],\"groups\":[{\"ids\":[\"GHSA-xvch-5gv4-984h\"],\"max_severity\":\"9.8\"}]}]}]}'\nexit 1\n"), 0o755)
 	look := func(n string) (string, error) { return filepath.Join(bin, n), nil }
 	res, err := Run(context.Background(), dir, Options{Key: []byte("k"), External: true, LookPath: look})
@@ -130,6 +130,9 @@ func TestExternalAdapters(t *testing.T) {
 	}
 	var gl, osv bool
 	for _, f := range res.Findings {
+		if strings.HasPrefix(f.File, ".gunter/") {
+			t.Errorf("Gunter's own file reported: %s", f.File)
+		}
 		if f.Tool == "gitleaks" && f.Line == 3 {
 			gl = true
 		}

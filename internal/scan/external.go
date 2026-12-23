@@ -52,6 +52,10 @@ func runTool(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// ownFile reports whether rel is Gunter's own (its reports, its fix
+// worktrees): the external tools walk the whole folder, .gunter included.
+func ownFile(rel string) bool { return rel == ".gunter" || strings.HasPrefix(rel, ".gunter/") }
+
 func runGitleaks(ctx context.Context, bin, root string) ([]findings.Finding, error) {
 	out, err := runTool(ctx, bin, "dir", "--redact", "--no-banner", "--exit-code", "1", "--report-format", "json", "--report-path", "-", root)
 	if err != nil {
@@ -77,6 +81,9 @@ func runGitleaks(ctx context.Context, bin, root string) ([]findings.Finding, err
 			rel = l.File
 		}
 		rel = filepath.ToSlash(rel)
+		if ownFile(rel) {
+			continue
+		}
 		fs = append(fs, findings.Finding{
 			ID:        findings.Fingerprint("gitleaks", l.RuleID, rel, strconv.Itoa(l.StartLine)),
 			Checklist: "GA-15", Rule: "gitleaks:" + l.RuleID, Title: "Secret in the source code (" + l.RuleID + ")",
@@ -132,6 +139,9 @@ func runOSVScanner(ctx context.Context, bin, root string) ([]findings.Finding, e
 			rel = r.Source.Path
 		}
 		rel = filepath.ToSlash(rel)
+		if ownFile(rel) {
+			continue
+		}
 		for _, p := range r.Packages {
 			sev := map[string]string{}
 			for _, g := range p.Groups {

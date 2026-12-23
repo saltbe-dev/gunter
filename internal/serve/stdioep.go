@@ -59,10 +59,7 @@ func randomID() string {
 }
 
 func (ep *stdioEndpoint) start(ctx context.Context) (string, *stdioSession, error) {
-	ep.mu.Lock()
-	n := len(ep.sessions)
-	ep.mu.Unlock()
-	if n >= ep.maxSessions {
+	if !ep.makeRoom() {
 		return "", nil, fmt.Errorf("too many sessions for %s", ep.name)
 	}
 	eng, err := ep.newEngine()
@@ -94,6 +91,33 @@ func (ep *stdioEndpoint) start(ctx context.Context) (string, *stdioSession, erro
 	ep.sessions[id] = s
 	ep.mu.Unlock()
 	return id, s, nil
+}
+
+// spareAfter is how long a session must be idle before a new one may take
+// its place.
+const spareAfter = time.Minute
+
+// makeRoom reports whether one more session fits. CLIs often die without
+// ending their session, so when the endpoint is full the one idle for
+// longest is closed; its client, if any, gets 404 and initialises again.
+func (ep *stdioEndpoint) makeRoom() bool {
+	ep.mu.Lock()
+	defer ep.mu.Unlock()
+	if len(ep.sessions) < ep.maxSessions {
+		return true
+	}
+	oldest, last := "", time.Now().Add(-spareAfter).UnixNano()
+	for id, s := range ep.sessions {
+		if at := s.last.Load(); s.busy.Load() == 0 && at < last {
+			oldest, last = id, at
+		}
+	}
+	if oldest == "" {
+		return false
+	}
+	ep.sessions[oldest].close()
+	delete(ep.sessions, oldest)
+	return true
 }
 
 func (s *stdioSession) readLoop(r io.Reader) {

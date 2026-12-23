@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -175,6 +176,9 @@ type Scan struct {
 	// whose Source is in Sources (and, if Targets is set, whose Target has
 	// one of those prefixes; if Rules is set, whose Rule is in it).
 	Sources []string
+	// Tools names the external scanners that ran: with SourceTool, each
+	// closes only its own findings.
+	Tools   []string
 	Targets []string
 	Rules   []string
 	Scope   string
@@ -189,7 +193,7 @@ func (sc *Scan) covers(f *Finding) bool {
 			ok = true
 		}
 	}
-	if !ok {
+	if !ok || f.Source == SourceTool && !slices.Contains(sc.Tools, f.Tool) {
 		return false
 	}
 	if len(sc.Targets) > 0 {
