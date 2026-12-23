@@ -35,4 +35,5 @@ jobs:
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${{ github.ref_name }}" dist/* --title "${{ github.ref_name }}" --notes "Checksums: SHA256SUMS"
+        run: |
+          gh release create "${{ github.ref_name }}" dist/* --title "${{ github.ref_name }}" --notes "Checksums: SHA256SUMS"
