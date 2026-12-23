@@ -170,3 +170,19 @@ func TestAuditVulnapp(t *testing.T) {
 		}
 	}
 }
+
+// A project audited through a symlink is the same project, not a second one.
+func TestAuditSymlinkedProject(t *testing.T) {
+	e := newEnv(t)
+	app := copyVulnapp(t)
+	link := filepath.Join(t.TempDir(), "vulnapp")
+	if err := os.Symlink(app, link); err != nil {
+		t.Fatal(err)
+	}
+	e.mustCLI("audit", "run", "--no-external", app)
+	e.mustCLI("audit", "run", "--no-external", link)
+	files, err := filepath.Glob(filepath.Join(e.home, "projects", "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("want one project, got %v (%v)", files, err)
+	}
+}

@@ -105,10 +105,7 @@ connects into Brine and Gunter never holds container credentials.
 
 ## Releases
 
-Once the release workflow is enabled (it lives in
-[ci/release.yml.example](ci/release.yml.example); copy it to
-`.github/workflows/release.yml` through the GitHub web interface, see
-[ci/README.md](ci/README.md)), pushing a `v*` tag runs it: tests, static
+Releases come from [release.yml](../.github/workflows/release.yml): pushing a `v*` tag runs it: tests, static
 binaries for linux and darwin (amd64, arm64) and `SHA256SUMS`. The
 `Dockerfile` builds the container image (Alpine with git, non-root, no container runtime). The full contract for Brine is [brine-contract.md](brine-contract.md).
 Stdio servers that need node or python need an image derived from one that

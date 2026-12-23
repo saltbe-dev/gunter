@@ -335,11 +335,8 @@ The end-to-end tests in `e2e/` build the real binary and drive it through
 stdio and HTTP against `internal/testmcp/mcptestserver`, a test MCP server
 with malicious and benign scenarios.
 
-The CI and release workflows live in [docs/ci/](docs/ci/) as `.example`
-files, not in `.github/workflows/`: the app that pushes this branch may not
-change workflow files. To turn CI on, copy them to `.github/workflows/`
-(without `.example`) through the GitHub web interface. See
-[docs/ci/README.md](docs/ci/README.md).
+CI (`.github/workflows/ci.yml`) runs these checks on every push to main and on
+pull requests; `release.yml` builds a release from a `v*` tag.
 
 ## License
 

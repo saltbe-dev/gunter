@@ -53,6 +53,10 @@ func (r *Runner) Project(dir string) (*findings.Project, string, error) {
 	if !fi.IsDir() {
 		return nil, "", fmt.Errorf("%s is not a directory", abs)
 	}
+	// One project, one id: a path through a symlink is the same project.
+	if abs, err = filepath.EvalSymlinks(abs); err != nil {
+		return nil, "", err
+	}
 	p, err := r.Store().Load(findings.ProjectID(abs))
 	if err != nil {
 		return nil, "", err
