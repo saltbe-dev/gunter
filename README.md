@@ -340,4 +340,5 @@ pull requests; `release.yml` builds a release from a `v*` tag.
 
 ## License
 
-[AGPL-3.0](LICENSE). Security reports: see [SECURITY.md](SECURITY.md).
+[AGPL-3.0](LICENSE). Security reports: see [SECURITY.md](SECURITY.md). To contribute, see
+[CONTRIBUTING.md](CONTRIBUTING.md).
