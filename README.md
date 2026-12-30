@@ -10,6 +10,31 @@ threat list, app audits, dynamic tests, metrics, vendor due diligence and a
 find-fix-retest loop. It is deterministic, calls no language model, has no
 telemetry, and works offline.
 
+## See it
+
+Real runs of Gunter and Claude Code, on example servers and an example app. Waiting time
+is cut, and Claude's setup flags are left out of the commands shown.
+
+**Nothing leaves without your yes.** Claude wants to send an email; Gunter holds the call
+until you approve exactly that one.
+
+<p align="center">
+  <img src="docs/media/firewall.gif" alt="Two terminals. Claude Code is asked to answer an email; Gunter lists the waiting send_email call with its text, it is approved by its ID, and Claude finishes." width="880">
+</p>
+
+**A poisoned tool never reaches the agent.** This one asks for your SSH key in its
+description, so it is held for review.
+
+<p align="center">
+  <img src="docs/media/poisoned.gif" alt="Gunter lists the tools of a weather server: get_forecast is quarantined. Its description tells the agent to read an SSH key and not to tell the user, and Gunter shows the three findings." width="880">
+</p>
+
+**Audit, fix, audit again.** From grade D to A.
+
+<p align="center">
+  <img src="docs/media/audit.gif" alt="Gunter audits a small shop app: grade D with four findings. Claude Code fixes them, and the second audit gives grade A with four fixed." width="880">
+</p>
+
 ## What works today
 
 - **Policy per tool:** `allow`, `deny` or `require_approval`, with glob
